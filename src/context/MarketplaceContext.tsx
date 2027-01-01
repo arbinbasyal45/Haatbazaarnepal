@@ -1,77 +1,110 @@
 /**
- * Global Marketplace Context
- * Centralized state provider for:
- * - Current User Authentication & RBAC (Admin, Seller, Customer)
- * - Switchable active user for testing roles seamlessly
- * - Product Catalog, Filtering, Categories, Banners
- * - Shopping Cart & Wishlist persistence
- * - Orders, Checkout, Real-time status transitions
- * - Seller & Admin CRUD capabilities
+ * Global Marketplace Context (Production — Supabase Auth + Postgres)
+ * Zero mock/demo products, users, sellers, or placeholder cart items.
+ * All catalog, user profiles, roles, carts, wishlists, and orders come strictly from Supabase.
  */
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  UserProfile,
-  SellerProfile,
-  ProductCategory,
-  Product,
+  Address,
   CartItem,
+  Coupon,
   Order,
   OrderStatus,
+  PaymentMethod,
   PaymentStatus,
-  Coupon,
-  PromotionalBanner,
-  WebsiteSettings,
+  Product,
+  ProductCategory,
   ProductReview,
-  Address,
-  PaymentMethod
+  PromotionalBanner,
+  SellerProfile,
+  UserProfile,
+  WebsiteSettings,
 } from '../types';
-import { StorageService } from '../services/storageService';
-import { PaymentService, PaymentVerificationResult } from '../services/paymentService';
+import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
+import {
+  calculateCartTotals,
+  DEFAULT_SETTINGS,
+  mapAddressRow,
+  mapBannerRow,
+  mapCategoryRow,
+  mapCouponRow,
+  mapOrderRow,
+  mapProductRow,
+  mapProfileRow,
+  mapReviewRow,
+  mapSellerRow,
+  mapSettingsRow,
+  slugify,
+} from '../utils/marketplace';
+
+interface AuthResult {
+  success: boolean;
+  error?: string;
+  needsEmailConfirmation?: boolean;
+}
 
 interface MarketplaceContextType {
+  // Supabase Status
+  isConfigured: boolean;
+  isLoadingCatalog: boolean;
+  isAuthReady: boolean;
+  catalogError: string | null;
+  refreshCatalog: () => Promise<void>;
+
   // Auth & RBAC
   currentUser: UserProfile | null;
   users: UserProfile[];
   sellers: SellerProfile[];
   currentSeller: SellerProfile | null;
-  switchUser: (userId: string) => void;
-  login: (email: string, role?: 'customer' | 'seller' | 'admin') => Promise<boolean>;
-  register: (name: string, email: string, role?: 'customer' | 'seller') => Promise<UserProfile>;
-  logout: () => void;
-  updateUserProfile: (profile: Partial<UserProfile>) => void;
-  saveAddress: (address: Omit<Address, 'id'>) => void;
-  deleteAddress: (id: string) => void;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (name: string, email: string, password: string) => Promise<AuthResult>;
+  signInWithGoogle: () => Promise<AuthResult>;
+  resetPassword: (email: string) => Promise<AuthResult>;
+  logout: () => Promise<void>;
+  updateUserProfile: (profile: Partial<UserProfile>) => Promise<void>;
+  saveAddress: (address: Omit<Address, 'id'>) => Promise<Address | null>;
+  deleteAddress: (id: string) => Promise<void>;
 
   // Seller specific
-  registerSeller: (data: Omit<SellerProfile, 'id' | 'userId' | 'status' | 'rating' | 'ratingCount' | 'totalSales' | 'revenue' | 'createdAt'>) => Promise<SellerProfile>;
-  updateSellerProfile: (sellerId: string, data: Partial<SellerProfile>) => void;
+  registerSeller: (
+    data: Omit<
+      SellerProfile,
+      'id' | 'userId' | 'status' | 'rating' | 'ratingCount' | 'totalSales' | 'revenue' | 'createdAt'
+    >
+  ) => Promise<SellerProfile>;
+  updateSellerProfile: (sellerId: string, data: Partial<SellerProfile>) => Promise<void>;
 
   // Categories & Banners
   categories: ProductCategory[];
   banners: PromotionalBanner[];
-  addCategory: (cat: Omit<ProductCategory, 'id'>) => void;
-  updateCategory: (id: string, cat: Partial<ProductCategory>) => void;
-  deleteCategory: (id: string) => void;
-  addBanner: (banner: Omit<PromotionalBanner, 'id'>) => void;
-  updateBanner: (id: string, banner: Partial<PromotionalBanner>) => void;
-  deleteBanner: (id: string) => void;
+  addCategory: (cat: Omit<ProductCategory, 'id'>) => Promise<void>;
+  updateCategory: (id: string, cat: Partial<ProductCategory>) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+  addBanner: (banner: Omit<PromotionalBanner, 'id'>) => Promise<void>;
+  updateBanner: (id: string, banner: Partial<PromotionalBanner>) => Promise<void>;
+  deleteBanner: (id: string) => Promise<void>;
 
   // Products
   products: Product[];
-  addProduct: (productData: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'rating' | 'reviewCount' | 'viewsCount' | 'salesCount'>) => Product;
-  updateProduct: (id: string, productData: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
-  approveProduct: (id: string, approved: boolean) => void;
+  addProduct: (
+    productData: Omit<
+      Product,
+      'id' | 'createdAt' | 'updatedAt' | 'rating' | 'reviewCount' | 'viewsCount' | 'salesCount'
+    >
+  ) => Promise<Product>;
+  updateProduct: (id: string, productData: Partial<Product>) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  approveProduct: (id: string, approved: boolean) => Promise<void>;
 
   // Cart & Wishlist
   cart: CartItem[];
-  addToCart: (product: Product, quantity?: number) => void;
-  updateCartQuantity: (productId: string, quantity: number) => void;
-  removeFromCart: (productId: string) => void;
-  clearCart: () => void;
+  addToCart: (product: Product, quantity?: number) => Promise<void>;
+  updateCartQuantity: (productId: string, quantity: number) => Promise<void>;
+  removeFromCart: (productId: string) => Promise<void>;
+  clearCart: () => Promise<void>;
   wishlist: string[];
-  toggleWishlist: (productId: string) => void;
+  toggleWishlist: (productId: string) => Promise<void>;
 
   // Checkout & Coupons
   coupons: Coupon[];
@@ -90,20 +123,23 @@ interface MarketplaceContextType {
 
   // Orders
   orders: Order[];
-  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => void;
-  updatePaymentStatus: (orderId: string, status: PaymentStatus, details?: any) => void;
+  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<void>;
+  updatePaymentStatus: (
+    orderId: string,
+    status: PaymentStatus,
+    details?: Record<string, any>
+  ) => Promise<void>;
 
   // Reviews
   reviews: ProductReview[];
-  addReview: (review: Omit<ProductReview, 'id' | 'createdAt' | 'status'>) => void;
-  replyReview: (reviewId: string, reply: string) => void;
+  addReview: (review: Omit<ProductReview, 'id' | 'createdAt' | 'status'>) => Promise<void>;
+  replyReview: (reviewId: string, reply: string) => Promise<void>;
 
   // Admin Controls & Settings
   settings: WebsiteSettings;
-  updateSettings: (settings: Partial<WebsiteSettings>) => void;
-  approveSeller: (sellerId: string, approved: boolean) => void;
-  suspendUser: (userId: string, suspend: boolean) => void;
-  resetAllData: () => void;
+  updateSettings: (settings: Partial<WebsiteSettings>) => Promise<void>;
+  approveSeller: (sellerId: string, approved: boolean) => Promise<void>;
+  suspendUser: (userId: string, suspend: boolean) => Promise<void>;
 
   // Global Notification / Toast helper
   toastMessage: string | null;
@@ -113,368 +149,800 @@ interface MarketplaceContextType {
 const MarketplaceContext = createContext<MarketplaceContextType | undefined>(undefined);
 
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => StorageService.getCurrentUser());
-  const [users, setUsers] = useState<UserProfile[]>(() => StorageService.getUsers());
-  const [sellers, setSellers] = useState<SellerProfile[]>(() => StorageService.getSellers());
-  const [categories, setCategories] = useState<ProductCategory[]>(() => StorageService.getCategories());
-  const [products, setProducts] = useState<Product[]>(() => StorageService.getProducts());
-  const [orders, setOrders] = useState<Order[]>(() => StorageService.getOrders());
-  const [cart, setCart] = useState<CartItem[]>(() => StorageService.getCart());
-  const [wishlist, setWishlist] = useState<string[]>(() => StorageService.getWishlist());
-  const [coupons, setCoupons] = useState<Coupon[]>(() => StorageService.getCoupons());
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [sellers, setSellers] = useState<SellerProfile[]>([]);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [activeCoupon, setActiveCoupon] = useState<Coupon | null>(null);
-  const [banners, setBanners] = useState<PromotionalBanner[]>(() => StorageService.getBanners());
-  const [settings, setSettings] = useState<WebsiteSettings>(() => StorageService.getSettings());
-  const [reviews, setReviews] = useState<ProductReview[]>(() => StorageService.getReviews());
+  const [banners, setBanners] = useState<PromotionalBanner[]>([]);
+  const [settings, setSettings] = useState<WebsiteSettings>(DEFAULT_SETTINGS);
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(isSupabaseConfigured);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(!isSupabaseConfigured);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
+    window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 3800);
-  };
+  }, []);
 
-  // Sync state to storage
-  useEffect(() => {
-    StorageService.setCurrentUser(currentUser);
-  }, [currentUser]);
-
-  useEffect(() => {
-    StorageService.saveUsers(users);
-  }, [users]);
-
-  useEffect(() => {
-    StorageService.saveSellers(sellers);
-  }, [sellers]);
-
-  useEffect(() => {
-    StorageService.saveCategories(categories);
-  }, [categories]);
-
-  useEffect(() => {
-    StorageService.saveProducts(products);
-  }, [products]);
-
-  useEffect(() => {
-    StorageService.saveOrders(orders);
-  }, [orders]);
-
-  useEffect(() => {
-    StorageService.saveCart(cart);
-  }, [cart]);
-
-  useEffect(() => {
-    StorageService.saveWishlist(wishlist);
-  }, [wishlist]);
-
-  useEffect(() => {
-    StorageService.saveCoupons(coupons);
-  }, [coupons]);
-
-  useEffect(() => {
-    StorageService.saveBanners(banners);
-  }, [banners]);
-
-  useEffect(() => {
-    StorageService.saveSettings(settings);
-  }, [settings]);
-
-  useEffect(() => {
-    StorageService.saveReviews(reviews);
-  }, [reviews]);
-
-  // Current Seller helper
-  const currentSeller = sellers.find((s) => s.userId === currentUser?.id) || null;
-
-  // Switch between demo accounts or registered users easily
-  const switchUser = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
-    if (target) {
-      setCurrentUser(target);
-      showToast(`Switched active profile to ${target.fullName} (${target.role.toUpperCase()})`);
+  // Load public catalog strictly from Supabase
+  const refreshCatalog = useCallback(async () => {
+    if (!supabase) {
+      setProducts([]);
+      setCategories([]);
+      setBanners([]);
+      setSellers([]);
+      setReviews([]);
+      setIsLoadingCatalog(false);
+      return;
     }
-  };
 
-  const login = async (email: string, role: 'customer' | 'seller' | 'admin' = 'customer'): Promise<boolean> => {
-    const existing = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-    if (existing) {
-      setCurrentUser(existing);
-      showToast(`Welcome back, ${existing.fullName}!`);
-      return true;
+    setIsLoadingCatalog(true);
+    setCatalogError(null);
+    try {
+      const [catRes, prodRes, banRes, revRes, selRes, setRes] = await Promise.all([
+        supabase.from('categories').select('*').order('display_order', { ascending: true }),
+        supabase.from('products').select('*').order('created_at', { ascending: false }),
+        supabase.from('banners').select('*').eq('active', true).order('display_order', { ascending: true }),
+        supabase.from('reviews').select('*').eq('status', 'published').order('created_at', { ascending: false }),
+        supabase.from('sellers').select('*').order('created_at', { ascending: false }),
+        supabase.from('website_settings').select('*').eq('id', 1).maybeSingle(),
+      ]);
+
+      if (catRes.error) throw catRes.error;
+      if (prodRes.error) throw prodRes.error;
+
+      setCategories((catRes.data || []).map(mapCategoryRow));
+      setProducts((prodRes.data || []).map(mapProductRow));
+      if (!banRes.error) setBanners((banRes.data || []).map(mapBannerRow));
+      if (!revRes.error) setReviews((revRes.data || []).map(mapReviewRow));
+      if (!selRes.error) setSellers((selRes.data || []).map(mapSellerRow));
+      if (!setRes.error && setRes.data) setSettings(mapSettingsRow(setRes.data));
+    } catch (err: any) {
+      console.error('Failed to load catalog from Supabase:', err);
+      setCatalogError('Unable to load marketplace data right now.');
+    } finally {
+      setIsLoadingCatalog(false);
     }
-    // Auto register for seamless access
-    const newUser: UserProfile = {
-      id: `usr-${Date.now()}`,
-      email,
-      fullName: email.split('@')[0],
-      role,
-      emailVerified: true,
-      savedAddresses: [
-        {
-          id: `addr-${Date.now()}`,
-          fullName: email.split('@')[0],
-          phone: '+977-9800000000',
-          street: 'Kathmandu Valley Central',
-          city: 'Kathmandu',
-          province: 'Bagmati Province',
-          postalCode: '44600',
-          isDefault: true
+  }, []);
+
+  // Load authenticated user's profile, role, addresses, cart, wishlist, orders, and admin lists
+  const loadUserContext = useCallback(
+    async (authUserId: string) => {
+      if (!supabase) return;
+      try {
+        const [profileRes, addressRes, cartRes, wishRes, orderRes, couponRes] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', authUserId).maybeSingle(),
+          supabase.from('addresses').select('*').eq('user_id', authUserId).order('created_at', { ascending: false }),
+          supabase.from('cart_items').select('product_id, quantity, products (*)').eq('user_id', authUserId),
+          supabase.from('wishlists').select('product_id').eq('user_id', authUserId),
+          supabase.from('orders').select('*').order('created_at', { ascending: false }),
+          supabase.from('coupons').select('*').order('created_at', { ascending: false }),
+        ]);
+
+        const addresses = (addressRes.data || []).map(mapAddressRow);
+
+        if (profileRes.data) {
+          const mappedProfile = mapProfileRow(profileRes.data, addresses);
+          setCurrentUser(mappedProfile);
+
+          // Admin-only collections
+          if (mappedProfile.role === 'admin') {
+            const [allProfilesRes, allSellersRes, allBannersRes] = await Promise.all([
+              supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+              supabase.from('sellers').select('*').order('created_at', { ascending: false }),
+              supabase.from('banners').select('*').order('display_order', { ascending: true }),
+            ]);
+            if (!allProfilesRes.error) {
+              setUsers((allProfilesRes.data || []).map((r) => mapProfileRow(r)));
+            }
+            if (!allSellersRes.error) {
+              setSellers((allSellersRes.data || []).map(mapSellerRow));
+            }
+            if (!allBannersRes.error) {
+              setBanners((allBannersRes.data || []).map(mapBannerRow));
+            }
+          } else {
+            setUsers([]);
+          }
+        } else {
+          setCurrentUser(null);
         }
-      ],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      status: 'active'
+
+        if (!cartRes.error && cartRes.data) {
+          const mappedCart: CartItem[] = [];
+          for (const row of cartRes.data as any[]) {
+            if (row.products) {
+              const prod = mapProductRow(row.products);
+              mappedCart.push({
+                productId: prod.id,
+                product: prod,
+                quantity: Number(row.quantity || 1),
+                selectedPrice: prod.discountPrice ?? prod.price,
+              });
+            }
+          }
+          setCart(mappedCart);
+        }
+
+        if (!wishRes.error && wishRes.data) {
+          setWishlist(wishRes.data.map((w: any) => String(w.product_id)));
+        }
+
+        if (!orderRes.error && orderRes.data) {
+          setOrders(orderRes.data.map(mapOrderRow));
+        }
+
+        if (!couponRes.error && couponRes.data) {
+          setCoupons(couponRes.data.map(mapCouponRow));
+        }
+
+        // Refresh products/sellers so RLS-scoped seller/admin views see pending items
+        await refreshCatalog();
+      } catch (err) {
+        console.error('Failed to load user context from Supabase:', err);
+      }
+    },
+    [refreshCatalog]
+  );
+
+  // Initial load & auth subscription
+  useEffect(() => {
+    refreshCatalog();
+
+    if (!supabase) {
+      setIsAuthReady(true);
+      return;
+    }
+
+    let active = true;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return;
+      if (session?.user) {
+        loadUserContext(session.user.id).finally(() => {
+          if (active) setIsAuthReady(true);
+        });
+      } else {
+        setCurrentUser(null);
+        setIsAuthReady(true);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        loadUserContext(session.user.id);
+      } else {
+        setCurrentUser(null);
+        setUsers([]);
+        setOrders([]);
+        setCart([]);
+        setWishlist([]);
+        setCoupons([]);
+        setActiveCoupon(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
     };
-    const updated = [...users, newUser];
-    setUsers(updated);
-    setCurrentUser(newUser);
-    showToast(`Account created successfully for ${email}`);
-    return true;
+  }, [loadUserContext, refreshCatalog]);
+
+  // Attach sellerId to currentUser if matching seller row exists
+  const currentSeller = useMemo(
+    () => (currentUser ? sellers.find((s) => s.userId === currentUser.id) || null : null),
+    [currentUser, sellers]
+  );
+
+  const hydratedUser = useMemo(() => {
+    if (!currentUser) return null;
+    if (currentSeller && !currentUser.sellerId) {
+      return { ...currentUser, sellerId: currentSeller.id };
+    }
+    return currentUser;
+  }, [currentUser, currentSeller]);
+
+  // Auth Methods (strictly Supabase Auth)
+  const login = async (email: string, password: string): Promise<AuthResult> => {
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      };
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    if (data.user) {
+      await loadUserContext(data.user.id);
+    }
+    showToast('Signed in successfully.');
+    return { success: true };
   };
 
-  const register = async (name: string, email: string, role: 'customer' | 'seller' = 'customer'): Promise<UserProfile> => {
-    const newUser: UserProfile = {
-      id: `usr-${Date.now()}`,
-      email,
-      fullName: name,
-      role,
-      emailVerified: true,
-      savedAddresses: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      status: 'active'
-    };
-    setUsers((prev) => [...prev, newUser]);
-    setCurrentUser(newUser);
-    showToast(`Welcome to HaatBazaar, ${name}!`);
-    return newUser;
+  const register = async (name: string, email: string, password: string): Promise<AuthResult> => {
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      };
+    }
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: {
+          full_name: name.trim(),
+        },
+      },
+    });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    if (data.session && data.user) {
+      await loadUserContext(data.user.id);
+      showToast(`Welcome to HaatBazaar, ${name.trim()}!`);
+      return { success: true };
+    }
+    return { success: true, needsEmailConfirmation: true };
   };
 
-  const logout = () => {
-    // Switch to null or back to a guest customer profile
+  const signInWithGoogle = async (): Promise<AuthResult> => {
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      };
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  };
+
+  const resetPassword = async (email: string): Promise<AuthResult> => {
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      };
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  };
+
+  const logout = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
     setCurrentUser(null);
-    showToast('Logged out successfully.');
+    setUsers([]);
+    setOrders([]);
+    setCart([]);
+    setWishlist([]);
+    setCoupons([]);
+    setActiveCoupon(null);
+    showToast('Signed out successfully.');
   };
 
-  const updateUserProfile = (profile: Partial<UserProfile>) => {
+  const updateUserProfile = async (profile: Partial<UserProfile>) => {
     if (!currentUser) return;
-    const updated = { ...currentUser, ...profile, updatedAt: new Date().toISOString() };
-    setCurrentUser(updated);
-    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-    showToast('Profile updated successfully.');
+    const sb = requireSupabase();
+    const { data, error } = await sb
+      .from('profiles')
+      .update({
+        full_name: profile.fullName ?? currentUser.fullName,
+        phone: profile.phone ?? currentUser.phone ?? null,
+        avatar_url: profile.avatarUrl ?? currentUser.avatarUrl ?? null,
+      })
+      .eq('id', currentUser.id)
+      .select('*')
+      .single();
+
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    if (data) {
+      setCurrentUser(mapProfileRow(data, currentUser.savedAddresses));
+      showToast('Profile updated successfully.');
+    }
   };
 
-  const saveAddress = (addressData: Omit<Address, 'id'>) => {
-    if (!currentUser) return;
-    const newAddress: Address = {
-      id: `addr-${Date.now()}`,
-      ...addressData
-    };
-    const updatedAddresses = addressData.isDefault
-      ? [...currentUser.savedAddresses.map((a) => ({ ...a, isDefault: false })), newAddress]
-      : [...currentUser.savedAddresses, newAddress];
+  const saveAddress = async (addressData: Omit<Address, 'id'>): Promise<Address | null> => {
+    if (!currentUser) return null;
+    const sb = requireSupabase();
+    if (addressData.isDefault) {
+      await sb.from('addresses').update({ is_default: false }).eq('user_id', currentUser.id);
+    }
+    const { data, error } = await sb
+      .from('addresses')
+      .insert({
+        user_id: currentUser.id,
+        full_name: addressData.fullName,
+        phone: addressData.phone,
+        street: addressData.street,
+        city: addressData.city,
+        province: addressData.province,
+        postal_code: addressData.postalCode || null,
+        is_default: Boolean(addressData.isDefault),
+      })
+      .select('*')
+      .single();
 
-    updateUserProfile({ savedAddresses: updatedAddresses });
+    if (error || !data) {
+      showToast(error?.message || 'Unable to save address.');
+      return null;
+    }
+    const saved = mapAddressRow(data);
+    setCurrentUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            savedAddresses: [
+              saved,
+              ...prev.savedAddresses.map((a) => (saved.isDefault ? { ...a, isDefault: false } : a)),
+            ],
+          }
+        : prev
+    );
     showToast('Delivery address saved.');
+    return saved;
   };
 
-  const deleteAddress = (id: string) => {
+  const deleteAddress = async (id: string) => {
     if (!currentUser) return;
-    const updatedAddresses = currentUser.savedAddresses.filter((a) => a.id !== id);
-    updateUserProfile({ savedAddresses: updatedAddresses });
+    const sb = requireSupabase();
+    const { error } = await sb.from('addresses').delete().eq('id', id).eq('user_id', currentUser.id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    setCurrentUser((prev) =>
+      prev ? { ...prev, savedAddresses: prev.savedAddresses.filter((a) => a.id !== id) } : prev
+    );
     showToast('Address removed.');
   };
 
-  // Seller Registration
-  const registerSeller = async (data: Omit<SellerProfile, 'id' | 'userId' | 'status' | 'rating' | 'ratingCount' | 'totalSales' | 'revenue' | 'createdAt'>): Promise<SellerProfile> => {
-    if (!currentUser) throw new Error('Must be logged in to apply as seller');
-    const newSeller: SellerProfile = {
-      id: `sel-${Date.now()}`,
-      userId: currentUser.id,
-      ...data,
-      status: 'approved', // instantly approved for smooth testing
-      rating: 5.0,
-      ratingCount: 0,
-      totalSales: 0,
-      revenue: 0,
-      createdAt: new Date().toISOString()
-    };
-    setSellers((prev) => [...prev, newSeller]);
-    updateUserProfile({ role: 'seller', sellerId: newSeller.id });
-    showToast(`Congratulations! "${newSeller.storeName}" is now registered and active on HaatBazaar.`);
-    return newSeller;
+  // Seller Registration (always submits as pending for admin approval)
+  const registerSeller = async (
+    data: Omit<
+      SellerProfile,
+      'id' | 'userId' | 'status' | 'rating' | 'ratingCount' | 'totalSales' | 'revenue' | 'createdAt'
+    >
+  ): Promise<SellerProfile> => {
+    if (!currentUser) throw new Error('Please sign in to submit a seller application.');
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('sellers')
+      .insert({
+        user_id: currentUser.id,
+        store_name: data.storeName,
+        store_slug: data.storeSlug || slugify(data.storeName),
+        description: data.description,
+        phone: data.phone,
+        email: data.email || currentUser.email,
+        pan_number: data.panNumber,
+        business_registration_number: data.businessRegistrationNumber || null,
+        location_city: data.locationCity,
+        location_province: data.locationProvince,
+        bank_details: data.bankDetails,
+        status: 'pending',
+        commission_rate: data.commissionRate || 5,
+      })
+      .select('*')
+      .single();
+
+    if (error || !row) {
+      throw new Error(error?.message || 'Unable to submit seller application.');
+    }
+    const created = mapSellerRow(row);
+    setSellers((prev) => [created, ...prev]);
+    showToast('Seller application submitted and pending admin approval.');
+    return created;
   };
 
-  const updateSellerProfile = (sellerId: string, data: Partial<SellerProfile>) => {
-    setSellers((prev) => prev.map((s) => (s.id === sellerId ? { ...s, ...data } : s)));
-    showToast('Store settings updated.');
+  const updateSellerProfile = async (sellerId: string, data: Partial<SellerProfile>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('sellers')
+      .update({
+        store_name: data.storeName,
+        description: data.description,
+        phone: data.phone,
+        location_city: data.locationCity,
+        location_province: data.locationProvince,
+        bank_details: data.bankDetails,
+      })
+      .eq('id', sellerId)
+      .select('*')
+      .single();
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    if (row) {
+      const mapped = mapSellerRow(row);
+      setSellers((prev) => prev.map((s) => (s.id === sellerId ? mapped : s)));
+      showToast('Store settings updated.');
+    }
   };
 
-  // Category Management
-  const addCategory = (cat: Omit<ProductCategory, 'id'>) => {
-    const newCat: ProductCategory = {
-      id: `cat-${Date.now()}`,
-      ...cat
-    };
-    setCategories((prev) => [...prev, newCat]);
-    showToast(`Category "${newCat.name}" added successfully.`);
+  // Categories
+  const addCategory = async (cat: Omit<ProductCategory, 'id'>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('categories')
+      .insert({
+        name: cat.name,
+        slug: cat.slug || slugify(cat.name),
+        description: cat.description || null,
+        icon_name: cat.iconName || 'Boxes',
+        image_url: cat.imageUrl || null,
+        display_order: cat.displayOrder || categories.length + 1,
+        featured: Boolean(cat.featured),
+      })
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to add category.');
+      return;
+    }
+    setCategories((prev) => [...prev, mapCategoryRow(row)]);
+    showToast(`Category "${cat.name}" added.`);
   };
 
-  const updateCategory = (id: string, cat: Partial<ProductCategory>) => {
-    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...cat } : c)));
+  const updateCategory = async (id: string, cat: Partial<ProductCategory>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('categories')
+      .update({
+        name: cat.name,
+        slug: cat.slug,
+        description: cat.description,
+        image_url: cat.imageUrl,
+        display_order: cat.displayOrder,
+        featured: cat.featured,
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update category.');
+      return;
+    }
+    setCategories((prev) => prev.map((c) => (c.id === id ? mapCategoryRow(row) : c)));
     showToast('Category updated.');
   };
 
-  const deleteCategory = (id: string) => {
+  const deleteCategory = async (id: string) => {
+    const sb = requireSupabase();
+    const { error } = await sb.from('categories').delete().eq('id', id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
     setCategories((prev) => prev.filter((c) => c.id !== id));
     showToast('Category deleted.');
   };
 
-  // Banner Management
-  const addBanner = (banner: Omit<PromotionalBanner, 'id'>) => {
-    const newB: PromotionalBanner = {
-      id: `ban-${Date.now()}`,
-      ...banner
-    };
-    setBanners((prev) => [...prev, newB]);
+  // Banners
+  const addBanner = async (banner: Omit<PromotionalBanner, 'id'>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('banners')
+      .insert({
+        title: banner.title,
+        subtitle: banner.subtitle || null,
+        image_url: banner.imageUrl,
+        target_link: banner.targetLink || '/search',
+        category_slug: banner.categorySlug || null,
+        badge: banner.badge || null,
+        background_color_hex: banner.backgroundColorHex || '#064e3b',
+        active: banner.active,
+        display_order: banner.displayOrder || banners.length + 1,
+      })
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to add banner.');
+      return;
+    }
+    setBanners((prev) => [...prev, mapBannerRow(row)]);
     showToast('Hero banner created.');
   };
 
-  const updateBanner = (id: string, banner: Partial<PromotionalBanner>) => {
-    setBanners((prev) => prev.map((b) => (b.id === id ? { ...b, ...banner } : b)));
+  const updateBanner = async (id: string, banner: Partial<PromotionalBanner>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('banners')
+      .update({
+        title: banner.title,
+        subtitle: banner.subtitle,
+        image_url: banner.imageUrl,
+        badge: banner.badge,
+        active: banner.active,
+        display_order: banner.displayOrder,
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update banner.');
+      return;
+    }
+    setBanners((prev) => prev.map((b) => (b.id === id ? mapBannerRow(row) : b)));
     showToast('Banner updated.');
   };
 
-  const deleteBanner = (id: string) => {
+  const deleteBanner = async (id: string) => {
+    const sb = requireSupabase();
+    const { error } = await sb.from('banners').delete().eq('id', id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
     setBanners((prev) => prev.filter((b) => b.id !== id));
     showToast('Banner removed.');
   };
 
-  // Product Management
-  const addProduct = (productData: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'rating' | 'reviewCount' | 'viewsCount' | 'salesCount'>): Product => {
-    const newProduct: Product = {
-      id: `prod-${Date.now()}`,
-      ...productData,
-      rating: 5.0,
-      reviewCount: 0,
-      viewsCount: 1,
-      salesCount: 0,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    setProducts((prev) => [newProduct, ...prev]);
-    showToast(`Product "${newProduct.title}" added to catalog.`);
-    return newProduct;
+  // Products
+  const addProduct = async (
+    productData: Omit<
+      Product,
+      'id' | 'createdAt' | 'updatedAt' | 'rating' | 'reviewCount' | 'viewsCount' | 'salesCount'
+    >
+  ): Promise<Product> => {
+    const sb = requireSupabase();
+    const initialApproval = currentUser?.role === 'admin' ? 'approved' : 'pending';
+    const { data: row, error } = await sb
+      .from('products')
+      .insert({
+        seller_id: productData.sellerId,
+        seller_store_name: productData.sellerStoreName,
+        title: productData.title,
+        slug: productData.slug || slugify(productData.title),
+        description: productData.description,
+        category_id: productData.categoryId || null,
+        category_name: productData.categoryName,
+        brand: productData.brand,
+        price: productData.price,
+        discount_price: productData.discountPrice ?? null,
+        images: productData.images,
+        stock: productData.stock,
+        condition: productData.condition,
+        specifications: productData.specifications,
+        location_city: productData.locationCity,
+        location_province: productData.locationProvince,
+        is_available: productData.isAvailable,
+        approval_status: initialApproval,
+      })
+      .select('*')
+      .single();
+
+    if (error || !row) {
+      throw new Error(error?.message || 'Unable to add product.');
+    }
+    const created = mapProductRow(row);
+    setProducts((prev) => [created, ...prev]);
+    showToast(
+      initialApproval === 'approved'
+        ? `Product "${created.title}" published.`
+        : `Product "${created.title}" submitted for admin approval.`
+    );
+    return created;
   };
 
-  const updateProduct = (id: string, productData: Partial<Product>) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, ...productData, updatedAt: new Date().toISOString() } : p))
-    );
+  const updateProduct = async (id: string, productData: Partial<Product>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('products')
+      .update({
+        title: productData.title,
+        description: productData.description,
+        brand: productData.brand,
+        category_id: productData.categoryId || undefined,
+        category_name: productData.categoryName,
+        price: productData.price,
+        discount_price: productData.discountPrice ?? null,
+        images: productData.images,
+        stock: productData.stock,
+        condition: productData.condition,
+        location_city: productData.locationCity,
+        is_available: productData.isAvailable,
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update product.');
+      return;
+    }
+    setProducts((prev) => prev.map((p) => (p.id === id ? mapProductRow(row) : p)));
     showToast('Product updated.');
   };
 
-  const deleteProduct = (id: string) => {
+  const deleteProduct = async (id: string) => {
+    const sb = requireSupabase();
+    const { error } = await sb.from('products').delete().eq('id', id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
     setProducts((prev) => prev.filter((p) => p.id !== id));
     showToast('Product deleted.');
   };
 
-  const approveProduct = (id: string, approved: boolean) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? { ...p, approvalStatus: approved ? 'approved' : 'rejected', updatedAt: new Date().toISOString() }
-          : p
-      )
-    );
+  const approveProduct = async (id: string, approved: boolean) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('products')
+      .update({ approval_status: approved ? 'approved' : 'rejected' })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update product status.');
+      return;
+    }
+    setProducts((prev) => prev.map((p) => (p.id === id ? mapProductRow(row) : p)));
     showToast(`Product ${approved ? 'approved' : 'rejected'}.`);
   };
 
-  // Cart Management
-  const addToCart = (product: Product, quantity = 1) => {
-    const existingIndex = cart.findIndex((item) => item.productId === product.id);
-    const priceToCharge = product.discountPrice || product.price;
+  // Cart
+  const addToCart = async (product: Product, quantity = 1) => {
+    const priceToCharge = product.discountPrice ?? product.price;
+    const existing = cart.find((item) => item.productId === product.id);
+    const nextQty = (existing?.quantity || 0) + quantity;
 
-    if (existingIndex > -1) {
-      const updated = [...cart];
-      updated[existingIndex].quantity += quantity;
-      setCart(updated);
-    } else {
-      setCart((prev) => [
-        ...prev,
+    if (currentUser && supabase) {
+      const { error } = await supabase.from('cart_items').upsert(
         {
-          productId: product.id,
-          product,
-          quantity,
-          selectedPrice: priceToCharge
-        }
-      ]);
+          user_id: currentUser.id,
+          product_id: product.id,
+          quantity: nextQty,
+        },
+        { onConflict: 'user_id,product_id' }
+      );
+      if (error) {
+        showToast(error.message);
+        return;
+      }
     }
-    showToast(`Added "${product.title.slice(0, 30)}..." to shopping cart.`);
+
+    setCart((prev) => {
+      const idx = prev.findIndex((i) => i.productId === product.id);
+      if (idx > -1) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], quantity: nextQty, selectedPrice: priceToCharge };
+        return copy;
+      }
+      return [...prev, { productId: product.id, product, quantity, selectedPrice: priceToCharge }];
+    });
+    showToast(`Added "${product.title.slice(0, 30)}" to cart.`);
   };
 
-  const updateCartQuantity = (productId: string, quantity: number) => {
+  const updateCartQuantity = async (productId: string, quantity: number) => {
     if (quantity <= 0) {
-      removeFromCart(productId);
+      await removeFromCart(productId);
       return;
+    }
+    if (currentUser && supabase) {
+      const { error } = await supabase
+        .from('cart_items')
+        .update({ quantity })
+        .eq('user_id', currentUser.id)
+        .eq('product_id', productId);
+      if (error) {
+        showToast(error.message);
+        return;
+      }
     }
     setCart((prev) => prev.map((item) => (item.productId === productId ? { ...item, quantity } : item)));
   };
 
-  const removeFromCart = (productId: string) => {
+  const removeFromCart = async (productId: string) => {
+    if (currentUser && supabase) {
+      await supabase
+        .from('cart_items')
+        .delete()
+        .eq('user_id', currentUser.id)
+        .eq('product_id', productId);
+    }
     setCart((prev) => prev.filter((item) => item.productId !== productId));
     showToast('Item removed from cart.');
   };
 
-  const clearCart = () => {
+  const clearCart = async () => {
+    if (currentUser && supabase) {
+      await supabase.from('cart_items').delete().eq('user_id', currentUser.id);
+    }
     setCart([]);
   };
 
   // Wishlist
-  const toggleWishlist = (productId: string) => {
-    if (wishlist.includes(productId)) {
+  const toggleWishlist = async (productId: string) => {
+    if (!currentUser || !supabase) {
+      showToast('Please sign in to save items to your wishlist.');
+      return;
+    }
+    const exists = wishlist.includes(productId);
+    if (exists) {
+      const { error } = await supabase
+        .from('wishlists')
+        .delete()
+        .eq('user_id', currentUser.id)
+        .eq('product_id', productId);
+      if (error) {
+        showToast(error.message);
+        return;
+      }
       setWishlist((prev) => prev.filter((id) => id !== productId));
       showToast('Removed from wishlist.');
     } else {
+      const { error } = await supabase
+        .from('wishlists')
+        .insert({ user_id: currentUser.id, product_id: productId });
+      if (error) {
+        showToast(error.message);
+        return;
+      }
       setWishlist((prev) => [...prev, productId]);
-      showToast('Added to wishlist!');
+      showToast('Added to wishlist.');
     }
   };
 
-  // Calculations
-  const cartSubtotal = cart.reduce((acc, item) => acc + item.selectedPrice * item.quantity, 0);
-
-  const deliveryFee =
-    cart.length === 0 ? 0 : cartSubtotal >= settings.freeDeliveryThreshold ? 0 : settings.defaultDeliveryFee;
-
-  let discountTotal = 0;
-  if (activeCoupon) {
-    if (activeCoupon.discountType === 'percentage') {
-      const calculated = (cartSubtotal * activeCoupon.discountValue) / 100;
-      discountTotal = activeCoupon.maxDiscountAmount
-        ? Math.min(calculated, activeCoupon.maxDiscountAmount)
-        : calculated;
-    } else {
-      discountTotal = Math.min(activeCoupon.discountValue, cartSubtotal);
-    }
-  }
-
-  const cartGrandTotal = Math.max(0, cartSubtotal + deliveryFee - discountTotal);
+  // Calculations (shared pure helper)
+  const totals = useMemo(
+    () =>
+      calculateCartTotals(
+        cart,
+        settings.defaultDeliveryFee,
+        settings.freeDeliveryThreshold,
+        activeCoupon
+      ),
+    [cart, settings.defaultDeliveryFee, settings.freeDeliveryThreshold, activeCoupon]
+  );
 
   const applyCoupon = (code: string) => {
-    const coupon = coupons.find((c) => c.code.toUpperCase() === code.trim().toUpperCase() && c.isActive);
+    const coupon = coupons.find(
+      (c) => c.code.toUpperCase() === code.trim().toUpperCase() && c.isActive
+    );
     if (!coupon) {
       return { success: false, message: 'Invalid or inactive coupon code.' };
     }
-    if (coupon.minPurchaseAmount && cartSubtotal < coupon.minPurchaseAmount) {
+    if (coupon.minPurchaseAmount && totals.subtotal < coupon.minPurchaseAmount) {
       return {
         success: false,
-        message: `Minimum order amount of Rs. ${coupon.minPurchaseAmount.toLocaleString('en-IN')} required.`
+        message: `Minimum order amount of Rs. ${coupon.minPurchaseAmount.toLocaleString('en-IN')} required.`,
       };
     }
     setActiveCoupon(coupon);
-    return { success: true, message: `Coupon ${coupon.code} applied successfully!` };
+    return { success: true, message: `Coupon ${coupon.code} applied!` };
   };
 
   const removeCoupon = () => {
@@ -482,219 +950,242 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Coupon removed.');
   };
 
-  // Create Order & Checkout
+  // Orders
   const createOrder = async ({
     shippingAddress,
     paymentMethod,
-    customerNotes
+    customerNotes,
   }: {
     shippingAddress: Address;
     paymentMethod: PaymentMethod;
     customerNotes?: string;
   }): Promise<Order> => {
-    if (cart.length === 0) {
-      throw new Error('Cart is empty');
+    if (!currentUser) throw new Error('Please sign in before placing an order.');
+    if (cart.length === 0) throw new Error('Cart is empty.');
+    const sb = requireSupabase();
+
+    const orderNumber = `HB-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+    const sellerIds = Array.from(new Set(cart.map((item) => item.product.sellerId)));
+    const nowIso = new Date().toISOString();
+
+    const { data: row, error } = await sb
+      .from('orders')
+      .insert({
+        order_number: orderNumber,
+        user_id: currentUser.id,
+        customer_name: shippingAddress.fullName,
+        customer_email: currentUser.email,
+        customer_phone: shippingAddress.phone,
+        shipping_address: shippingAddress,
+        items: cart.map((item) => ({
+          productId: item.productId,
+          title: item.product.title,
+          image: item.product.images[0] || '',
+          price: item.selectedPrice,
+          quantity: item.quantity,
+          sellerId: item.product.sellerId,
+          sellerStoreName: item.product.sellerStoreName,
+        })),
+        subtotal: totals.subtotal,
+        delivery_fee: totals.deliveryFee,
+        discount_amount: totals.discountTotal,
+        coupon_code: activeCoupon?.code || null,
+        total_amount: totals.grandTotal,
+        payment_method: paymentMethod,
+        payment_status: 'pending',
+        order_status: 'pending',
+        status_history: [
+          {
+            status: 'pending',
+            timestamp: nowIso,
+            note: customerNotes || 'Order placed by customer',
+          },
+        ],
+        seller_ids: sellerIds,
+      })
+      .select('*')
+      .single();
+
+    if (error || !row) {
+      throw new Error(error?.message || 'Unable to place order.');
     }
 
-    const orderNumber = `HB-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    // Group seller IDs
-    const sellerIds = Array.from(new Set(cart.map((item) => item.product.sellerId)));
-
-    const newOrder: Order = {
-      id: `ord-${Date.now()}`,
-      orderNumber,
-      userId: currentUser?.id || 'guest',
-      customerName: shippingAddress.fullName,
-      customerEmail: currentUser?.email || 'customer@haatbazaar.com.np',
-      customerPhone: shippingAddress.phone,
-      shippingAddress,
-      items: cart.map((item) => ({
-        productId: item.productId,
-        title: item.product.title,
-        image: item.product.images[0] || '',
-        price: item.selectedPrice,
-        quantity: item.quantity,
-        sellerId: item.product.sellerId,
-        sellerStoreName: item.product.sellerStoreName
-      })),
-      subtotal: cartSubtotal,
-      deliveryFee,
-      discountAmount: discountTotal,
-      couponCode: activeCoupon?.code,
-      totalAmount: cartGrandTotal,
-      paymentMethod,
-      paymentStatus: paymentMethod === 'cod' ? 'pending' : 'completed',
-      paymentDetails: {
-        gateway:
-          paymentMethod === 'esewa'
-            ? 'eSewa Nepal'
-            : paymentMethod === 'khalti'
-            ? 'Khalti Digital Wallet'
-            : paymentMethod === 'bank_transfer'
-            ? 'Bank Transfer'
-            : 'Cash on Delivery',
-        transactionId: `${paymentMethod.toUpperCase()}-${Math.floor(10000000 + Math.random() * 90000000)}`,
-        paidAt: new Date().toISOString()
-      },
-      orderStatus: 'confirmed',
-      statusHistory: [
-        {
-          status: 'pending',
-          timestamp: new Date().toISOString(),
-          note: customerNotes || 'Order submitted by customer'
-        },
-        {
-          status: 'confirmed',
-          timestamp: new Date().toISOString(),
-          note: `Payment mode: ${paymentMethod.toUpperCase()} verified.`
-        }
-      ],
-      sellerIds,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    // Update product stock and seller stats
-    setProducts((prev) =>
-      prev.map((prod) => {
-        const cartItem = cart.find((c) => c.productId === prod.id);
-        if (cartItem) {
-          return {
-            ...prod,
-            stock: Math.max(0, prod.stock - cartItem.quantity),
-            salesCount: prod.salesCount + cartItem.quantity
-          };
-        }
-        return prod;
-      })
-    );
-
-    setOrders((prev) => [newOrder, ...prev]);
-    clearCart();
+    const created = mapOrderRow(row);
+    setOrders((prev) => [created, ...prev]);
+    await clearCart();
     setActiveCoupon(null);
-    showToast(`Order #${orderNumber} created successfully!`);
-    return newOrder;
+    showToast(`Order #${created.orderNumber} placed.`);
+    return created;
   };
 
-  const updateOrderStatus = (orderId: string, status: OrderStatus, note?: string) => {
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id === orderId) {
-          const history = [
-            ...ord.statusHistory,
-            {
-              status,
-              timestamp: new Date().toISOString(),
-              note: note || `Order updated to ${status}`
-            }
-          ];
-          return {
-            ...ord,
-            orderStatus: status,
-            statusHistory: history,
-            updatedAt: new Date().toISOString()
-          };
-        }
-        return ord;
-      })
-    );
+  const updateOrderStatus = async (orderId: string, status: OrderStatus, note?: string) => {
+    const sb = requireSupabase();
+    const target = orders.find((o) => o.id === orderId);
+    const history = [
+      ...(target?.statusHistory || []),
+      { status, timestamp: new Date().toISOString(), note: note || `Order updated to ${status}` },
+    ];
+    const { data: row, error } = await sb
+      .from('orders')
+      .update({ order_status: status, status_history: history })
+      .eq('id', orderId)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update order status.');
+      return;
+    }
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? mapOrderRow(row) : o)));
     showToast(`Order status updated to "${status.toUpperCase()}".`);
   };
 
-  const updatePaymentStatus = (orderId: string, status: PaymentStatus, details?: any) => {
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id === orderId) {
-          return {
-            ...ord,
-            paymentStatus: status,
-            paymentDetails: details ? { ...ord.paymentDetails, ...details } : ord.paymentDetails,
-            updatedAt: new Date().toISOString()
-          };
-        }
-        return ord;
-      })
-    );
-    showToast(`Payment marked as "${status.toUpperCase()}".`);
+  const updatePaymentStatus = async (
+    orderId: string,
+    status: PaymentStatus,
+    details?: Record<string, any>
+  ) => {
+    const sb = requireSupabase();
+    const target = orders.find((o) => o.id === orderId);
+    const mergedDetails = details ? { ...target?.paymentDetails, ...details } : target?.paymentDetails;
+    const { data: row, error } = await sb
+      .from('orders')
+      .update({ payment_status: status, payment_details: mergedDetails || {} })
+      .eq('id', orderId)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update payment status.');
+      return;
+    }
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? mapOrderRow(row) : o)));
+    showToast(`Payment status updated to "${status.toUpperCase()}".`);
   };
 
   // Reviews
-  const addReview = (reviewData: Omit<ProductReview, 'id' | 'createdAt' | 'status'>) => {
-    const newRev: ProductReview = {
-      id: `rev-${Date.now()}`,
-      ...reviewData,
-      createdAt: new Date().toISOString(),
-      status: 'published'
-    };
-    setReviews((prev) => [newRev, ...prev]);
-
-    // Recalculate product rating
-    const prodReviews = [...reviews.filter((r) => r.productId === reviewData.productId), newRev];
-    const avg = prodReviews.reduce((sum, r) => sum + r.rating, 0) / prodReviews.length;
-
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === reviewData.productId
-          ? { ...p, rating: parseFloat(avg.toFixed(1)), reviewCount: prodReviews.length }
-          : p
-      )
-    );
-    showToast('Your verified review was published!');
+  const addReview = async (reviewData: Omit<ProductReview, 'id' | 'createdAt' | 'status'>) => {
+    const sb = requireSupabase();
+    const { data: row, error } = await sb
+      .from('reviews')
+      .insert({
+        product_id: reviewData.productId,
+        user_id: reviewData.userId,
+        user_name: reviewData.userName,
+        user_avatar: reviewData.userAvatar || null,
+        rating: reviewData.rating,
+        comment: reviewData.comment,
+        verified_purchase: reviewData.verifiedPurchase,
+        status: 'published',
+      })
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to submit review.');
+      return;
+    }
+    setReviews((prev) => [mapReviewRow(row), ...prev]);
+    showToast('Review submitted.');
   };
 
-  const replyReview = (reviewId: string, reply: string) => {
+  const replyReview = async (reviewId: string, reply: string) => {
+    const sb = requireSupabase();
+    const { error } = await sb.from('reviews').update({ seller_reply: reply }).eq('id', reviewId);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
     setReviews((prev) => prev.map((r) => (r.id === reviewId ? { ...r, sellerReply: reply } : r)));
-    showToast('Reply added to review.');
+    showToast('Reply added.');
   };
 
   // Admin controls
-  const updateSettings = (newSettings: Partial<WebsiteSettings>) => {
-    setSettings((prev) => ({ ...prev, ...newSettings }));
-    showToast('Platform settings updated.');
+  const updateSettings = async (newSettings: Partial<WebsiteSettings>) => {
+    const sb = requireSupabase();
+    const merged = { ...settings, ...newSettings };
+    const { data: row, error } = await sb
+      .from('website_settings')
+      .upsert(
+        {
+          id: 1,
+          site_name: merged.siteName,
+          support_phone: merged.supportPhone,
+          support_email: merged.supportEmail,
+          office_address: merged.officeAddress,
+          default_delivery_fee: merged.defaultDeliveryFee,
+          free_delivery_threshold: merged.freeDeliveryThreshold,
+          currency: merged.currency,
+          esewa_merchant_code: merged.esewaMerchantCode,
+          khalti_public_key: merged.khaltiPublicKey,
+          bank_account_details: merged.bankAccountDetails,
+          enable_cod: merged.enableCod,
+          enable_esewa: merged.enableEsewa,
+          enable_khalti: merged.enableKhalti,
+          enable_bank_transfer: merged.enableBankTransfer,
+          announcement_text: merged.announcementText || null,
+        },
+        { onConflict: 'id' }
+      )
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update settings.');
+      return;
+    }
+    setSettings(mapSettingsRow(row));
+    showToast('Platform settings saved.');
   };
 
-  const approveSeller = (sellerId: string, approved: boolean) => {
-    setSellers((prev) =>
-      prev.map((s) => (s.id === sellerId ? { ...s, status: approved ? 'approved' : 'rejected' } : s))
-    );
-    showToast(`Seller ${approved ? 'approved' : 'rejected'}.`);
+  const approveSeller = async (sellerId: string, approved: boolean) => {
+    const sb = requireSupabase();
+    const target = sellers.find((s) => s.id === sellerId);
+    const { data: row, error } = await sb
+      .from('sellers')
+      .update({ status: approved ? 'approved' : 'suspended' })
+      .eq('id', sellerId)
+      .select('*')
+      .single();
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update seller status.');
+      return;
+    }
+    if (approved && target) {
+      await sb.from('profiles').update({ role: 'seller' }).eq('id', target.userId);
+    }
+    setSellers((prev) => prev.map((s) => (s.id === sellerId ? mapSellerRow(row) : s)));
+    showToast(`Seller ${approved ? 'approved' : 'suspended'}.`);
   };
 
-  const suspendUser = (userId: string, suspend: boolean) => {
+  const suspendUser = async (userId: string, suspend: boolean) => {
+    const sb = requireSupabase();
+    const { error } = await sb
+      .from('profiles')
+      .update({ status: suspend ? 'suspended' : 'active' })
+      .eq('id', userId);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
     setUsers((prev) =>
       prev.map((u) => (u.id === userId ? { ...u, status: suspend ? 'suspended' : 'active' } : u))
     );
     showToast(`User ${suspend ? 'suspended' : 'reactivated'}.`);
   };
 
-  const resetAllData = () => {
-    StorageService.resetAllData();
-    setUsers(StorageService.getUsers());
-    setSellers(StorageService.getSellers());
-    setCategories(StorageService.getCategories());
-    setProducts(StorageService.getProducts());
-    setOrders(StorageService.getOrders());
-    setCart(StorageService.getCart());
-    setWishlist(StorageService.getWishlist());
-    setCoupons(StorageService.getCoupons());
-    setBanners(StorageService.getBanners());
-    setSettings(StorageService.getSettings());
-    setReviews(StorageService.getReviews());
-    setCurrentUser(StorageService.getCurrentUser());
-    showToast('Marketplace data reset to initial Nepali catalog.');
-  };
-
   return (
     <MarketplaceContext.Provider
       value={{
-        currentUser,
+        isConfigured: isSupabaseConfigured,
+        isLoadingCatalog,
+        isAuthReady,
+        catalogError,
+        refreshCatalog,
+        currentUser: hydratedUser,
         users,
         sellers,
         currentSeller,
-        switchUser,
         login,
         register,
+        signInWithGoogle,
+        resetPassword,
         logout,
         updateUserProfile,
         saveAddress,
@@ -725,10 +1216,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         activeCoupon,
         applyCoupon,
         removeCoupon,
-        cartSubtotal,
-        deliveryFee,
-        discountTotal,
-        cartGrandTotal,
+        cartSubtotal: totals.subtotal,
+        deliveryFee: totals.deliveryFee,
+        discountTotal: totals.discountTotal,
+        cartGrandTotal: totals.grandTotal,
         createOrder,
         orders,
         updateOrderStatus,
@@ -740,9 +1231,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         updateSettings,
         approveSeller,
         suspendUser,
-        resetAllData,
         toastMessage,
-        showToast
+        showToast,
       }}
     >
       {children}

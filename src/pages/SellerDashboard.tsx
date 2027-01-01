@@ -119,50 +119,56 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setShowProductModal(true);
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !description || !price) return;
 
     const cat = categories.find((c) => c.id === categoryId);
-
-    if (editingProductId) {
-      updateProduct(editingProductId, {
-        title,
-        description,
-        brand,
-        categoryId,
-        categoryName: cat?.name || 'General',
-        price,
-        discountPrice: discountPrice ? Number(discountPrice) : undefined,
-        stock,
-        condition,
-        images: [imageUrl || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80'],
-        locationCity
-      });
-    } else {
-      addProduct({
-        sellerId: currentSeller?.id || 'sel-default',
-        sellerStoreName: currentSeller?.storeName || 'My Store',
-        title,
-        slug: title.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        description,
-        categoryId,
-        categoryName: cat?.name || 'General',
-        brand: brand || 'Generic',
-        price,
-        discountPrice: discountPrice ? Number(discountPrice) : undefined,
-        images: [imageUrl || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80'],
-        stock,
-        condition,
-        specifications: [{ key: 'Condition', value: condition }],
-        locationCity,
-        locationProvince: currentSeller?.locationProvince || 'Bagmati Province',
-        isAvailable: true,
-        approvalStatus: 'approved'
-      });
+    try {
+      if (editingProductId) {
+        await updateProduct(editingProductId, {
+          title,
+          description,
+          brand,
+          categoryId,
+          categoryName: cat?.name || 'General',
+          price,
+          discountPrice: discountPrice ? Number(discountPrice) : undefined,
+          stock,
+          condition,
+          images: imageUrl ? [imageUrl] : [],
+          locationCity
+        });
+      } else {
+        if (!currentSeller) {
+          showToast('Your seller store profile must be approved before adding products.');
+          return;
+        }
+        await addProduct({
+          sellerId: currentSeller.id,
+          sellerStoreName: currentSeller.storeName,
+          title,
+          slug: title.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+          description,
+          categoryId,
+          categoryName: cat?.name || 'General',
+          brand: brand || 'Generic',
+          price,
+          discountPrice: discountPrice ? Number(discountPrice) : undefined,
+          images: imageUrl ? [imageUrl] : [],
+          stock,
+          condition,
+          specifications: [{ key: 'Condition', value: condition }],
+          locationCity,
+          locationProvince: currentSeller.locationProvince || 'Bagmati Province',
+          isAvailable: true,
+          approvalStatus: 'pending'
+        });
+      }
+      setShowProductModal(false);
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to save product.');
     }
-
-    setShowProductModal(false);
   };
 
   return (
@@ -175,7 +181,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
               VERIFIED VENDOR
             </span>
             <span className="text-xs text-emerald-300">
-              PAN: {currentSeller?.panNumber || '602345891'}
+              PAN: {currentSeller?.panNumber || 'Pending Verification'}
             </span>
           </div>
           <h1 className="text-2xl font-black font-serif mt-1">

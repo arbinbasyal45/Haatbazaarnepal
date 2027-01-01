@@ -7,7 +7,7 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
-  const { categories, settings } = useMarketplace();
+  const { categories, settings, currentUser } = useMarketplace();
 
   return (
     <footer className="bg-stone-900 text-stone-300 pt-12 pb-8 border-t border-stone-800 text-xs">
@@ -50,16 +50,27 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               Popular Categories
             </h4>
             <ul className="space-y-2 text-stone-400">
-              {categories.slice(0, 6).map((cat) => (
-                <li key={cat.id}>
+              {categories.length === 0 ? (
+                <li>
                   <button
-                    onClick={() => onNavigate('category', { categorySlug: cat.slug })}
+                    onClick={() => onNavigate('search', {})}
                     className="hover:text-emerald-400 transition-colors text-left"
                   >
-                    {cat.name}
+                    Browse All Products
                   </button>
                 </li>
-              ))}
+              ) : (
+                categories.slice(0, 6).map((cat) => (
+                  <li key={cat.id}>
+                    <button
+                      onClick={() => onNavigate('category', { categorySlug: cat.slug })}
+                      className="hover:text-emerald-400 transition-colors text-left"
+                    >
+                      {cat.name}
+                    </button>
+                  </li>
+                ))
+              )}
             </ul>
           </div>
 
@@ -126,22 +137,26 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   Sell on HaatBazaar
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('seller-dashboard')}
-                  className="hover:text-emerald-400 transition-colors"
-                >
-                  Seller Central Hub
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('admin-dashboard')}
-                  className="hover:text-emerald-400 transition-colors text-purple-400"
-                >
-                  Administrator Portal
-                </button>
-              </li>
+              {currentUser?.role === 'seller' && (
+                <li>
+                  <button
+                    onClick={() => onNavigate('seller-dashboard')}
+                    className="hover:text-emerald-400 transition-colors"
+                  >
+                    Seller Central Hub
+                  </button>
+                </li>
+              )}
+              {currentUser?.role === 'admin' && (
+                <li>
+                  <button
+                    onClick={() => onNavigate('admin-dashboard')}
+                    className="hover:text-emerald-400 transition-colors text-purple-400"
+                  >
+                    Administrator Portal
+                  </button>
+                </li>
+              )}
             </ul>
 
             <div className="pt-2">

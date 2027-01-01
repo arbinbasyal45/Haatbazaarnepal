@@ -280,9 +280,13 @@ export const SearchFilterPage: React.FC<SearchFilterPageProps> = ({
               <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center mx-auto text-stone-400">
                 <Search className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-stone-900">No matching products found</h3>
+              <h3 className="text-base font-bold text-stone-900">
+                {products.length === 0 ? 'No products yet' : 'No matching products found'}
+              </h3>
               <p className="text-xs text-stone-500 max-w-sm mx-auto">
-                Try adjusting your search terms, removing filters, or browsing other categories.
+                {products.length === 0
+                  ? 'Approved products from verified sellers will appear here once added.'
+                  : 'Try adjusting your search terms, removing filters, or browsing other categories.'}
               </p>
               <button
                 onClick={resetFilters}

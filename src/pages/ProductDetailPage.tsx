@@ -39,7 +39,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     orders
   } = useMarketplace();
 
-  const product = products.find((p) => p.id === productId) || products[0];
+  const product = products.find((p) => p.id === productId);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
 

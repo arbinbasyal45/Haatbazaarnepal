@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Address, PaymentMethod } from '../types';
-import { PaymentService } from '../services/paymentService';
 
 interface CartCheckoutProps {
   onNavigate: (view: string, data?: any) => void;
@@ -71,9 +70,8 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
   // Payment method selection
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('esewa');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [paymentOtp, setPaymentOtp] = useState('');
   const [createdOrderNumber, setCreatedOrderNumber] = useState<string>('');
-  const [paymentReceipt, setPaymentReceipt] = useState<any>(null);
+  const [createdOrderTotal, setCreatedOrderTotal] = useState<number>(0);
 
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,7 +115,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
         province,
         isDefault: true
       };
-      saveAddress(shippingAddress);
+      await saveAddress(shippingAddress);
     }
 
     setIsProcessingPayment(true);
@@ -132,17 +130,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
       });
 
       setCreatedOrderNumber(order.orderNumber);
-
-      // Verify payment through gateway simulation
-      const verifyResult = await PaymentService.verifyPayment({
-        gateway: paymentMethod,
-        transactionId: order.paymentDetails?.transactionId || `TXN-${Date.now()}`,
-        amount: order.totalAmount,
-        referenceCode: order.orderNumber,
-        verificationCode: paymentOtp || 'AUTO_VERIFIED'
-      });
-
-      setPaymentReceipt(verifyResult.receiptData);
+      setCreatedOrderTotal(order.totalAmount);
       setIsProcessingPayment(false);
       setStep('success');
     } catch (e: any) {
@@ -189,15 +177,15 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-stone-500">Amount Paid / Due</span>
+              <span className="text-stone-500">Order Total</span>
               <span className="font-mono font-black text-stone-900 text-sm">
-                Rs. {cartGrandTotal.toLocaleString('en-IN')}
+                Rs. {createdOrderTotal.toLocaleString('en-IN')}
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-stone-500">Delivery Status</span>
+              <span className="text-stone-500">Order Status</span>
               <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                CONFIRMED &bull; DISPATCH PENDING
+                PENDING PAYMENT VERIFICATION
               </span>
             </div>
           </div>
@@ -421,7 +409,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g. Pooja Shrestha"
+                        placeholder="Full name"
                         className="w-full text-xs p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
                       />
                     </div>
@@ -672,7 +660,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                     type="text"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. HAAT10 or FESTIVE500"
+                    placeholder="Enter coupon code"
                     className="flex-1 text-xs p-2 bg-stone-50 border border-stone-200 rounded-lg uppercase outline-hidden"
                   />
                   <button

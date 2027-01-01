@@ -27,7 +27,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({ onNavigate }) =>
       setSearchedOrder(found);
     } else {
       setSearchedOrder(null);
-      setErrorMsg(`No order found matching "${searchNumber}". Try "HB-2026-9041" or check your order history.`);
+      setErrorMsg(`No order found matching "${searchNumber}". Please double-check your order number.`);
     }
   };
 
@@ -41,7 +41,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({ onNavigate }) =>
           Track Your Delivery in Nepal
         </h1>
         <p className="text-xs text-stone-500">
-          Enter your HaatBazaar tracking code (e.g. HB-2026-9041) to view real-time transit status.
+          Enter your HaatBazaar order number to view real-time delivery status.
         </p>
       </div>
 
@@ -52,7 +52,7 @@ export const TrackOrderPage: React.FC<TrackOrderPageProps> = ({ onNavigate }) =>
             required
             value={searchNumber}
             onChange={(e) => setSearchNumber(e.target.value)}
-            placeholder="Enter Order Code (e.g. HB-2026-9041)"
+            placeholder="Enter Order Number"
             className="flex-1 text-xs p-3 bg-stone-50 border border-stone-200 rounded-xl uppercase outline-hidden font-mono"
           />
           <button

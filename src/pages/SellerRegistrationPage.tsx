@@ -11,7 +11,7 @@ export const SellerRegistrationPage: React.FC<SellerRegistrationPageProps> = ({
   onNavigate,
   onOpenAuthModal
 }) => {
-  const { currentUser, registerSeller } = useMarketplace();
+  const { currentUser, registerSeller, showToast } = useMarketplace();
 
   const [storeName, setStoreName] = useState('');
   const [description, setDescription] = useState('');
@@ -54,9 +54,9 @@ export const SellerRegistrationPage: React.FC<SellerRegistrationPageProps> = ({
         },
         commissionRate: 5
       });
-      onNavigate('seller-dashboard');
+      onNavigate('customer-dashboard');
     } catch (e: any) {
-      console.error(e);
+      showToast(e?.message || 'Unable to submit seller application.');
     } finally {
       setIsSubmitting(false);
     }
@@ -209,7 +209,7 @@ export const SellerRegistrationPage: React.FC<SellerRegistrationPageProps> = ({
               disabled={isSubmitting}
               className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-black py-3.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-900/10"
             >
-              <span>Submit Application &amp; Launch Vendor Portal</span>
+              <span>Submit Seller Application</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

@@ -15,7 +15,6 @@ import {
   Settings,
   Tag,
   Image,
-  RefreshCw,
   AlertOctagon
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
@@ -44,7 +43,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     addBanner,
     deleteBanner,
     updateSettings,
-    resetAllData,
     showToast
   } = useMarketplace();
 
@@ -62,7 +60,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [showBannerModal, setShowBannerModal] = useState(false);
   const [newBannerTitle, setNewBannerTitle] = useState('');
   const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
-  const [newBannerBadge, setNewBannerBadge] = useState('FESTIVAL PROMO');
+  const [newBannerBadge, setNewBannerBadge] = useState('FEATURED');
   const [newBannerImg, setNewBannerImg] = useState('');
 
   if (!currentUser || currentUser.role !== 'admin') {
@@ -140,14 +138,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             <h1 className="text-2xl font-black font-serif mt-1">HaatBazaar Master Admin</h1>
           </div>
         </div>
-
-        <button
-          onClick={resetAllData}
-          className="bg-rose-900/60 hover:bg-rose-900 border border-rose-700 text-white font-bold text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition-colors"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Reset Catalog to Defaults</span>
-        </button>
       </div>
 
       {/* High-level Metric Cards */}
