@@ -4,7 +4,7 @@
  * All catalog, user profiles, roles, carts, wishlists, and orders come strictly from Supabase.
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Address,
   CartItem,
@@ -23,8 +23,11 @@ import {
 } from '../types';
 import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
 import {
+  buildUserFromSession,
   calculateCartTotals,
   DEFAULT_SETTINGS,
+  getAuthDisplayName,
+  isMissingTableError,
   mapAddressRow,
   mapBannerRow,
   mapCategoryRow,
@@ -36,6 +39,7 @@ import {
   mapSellerRow,
   mapSettingsRow,
   slugify,
+  SupabaseAuthUserLike,
 } from '../utils/marketplace';
 
 interface AuthResult {
@@ -166,6 +170,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isAuthReady, setIsAuthReady] = useState<boolean>(!isSupabaseConfigured);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const activeAuthUserIdRef = useRef<string | null>(null);
+  const catalogSchemaMissingRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -198,9 +204,22 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         supabase.from('website_settings').select('*').eq('id', 1).maybeSingle(),
       ]);
 
+      if (isMissingTableError(catRes.error) || isMissingTableError(prodRes.error)) {
+        // Database schema hasn't been applied in Supabase yet; show clean empty state instead of erroring
+        catalogSchemaMissingRef.current = true;
+        setCategories([]);
+        setProducts([]);
+        setBanners([]);
+        setReviews([]);
+        setSellers([]);
+        setCatalogError(null);
+        return;
+      }
+
       if (catRes.error) throw catRes.error;
       if (prodRes.error) throw prodRes.error;
 
+      catalogSchemaMissingRef.current = false;
       setCategories((catRes.data || []).map(mapCategoryRow));
       setProducts((prodRes.data || []).map(mapProductRow));
       if (!banRes.error) setBanners((banRes.data || []).map(mapBannerRow));
@@ -208,6 +227,16 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (!selRes.error) setSellers((selRes.data || []).map(mapSellerRow));
       if (!setRes.error && setRes.data) setSettings(mapSettingsRow(setRes.data));
     } catch (err: any) {
+      if (isMissingTableError(err)) {
+        catalogSchemaMissingRef.current = true;
+        setCategories([]);
+        setProducts([]);
+        setBanners([]);
+        setReviews([]);
+        setSellers([]);
+        setCatalogError(null);
+        return;
+      }
       console.error('Failed to load catalog from Supabase:', err);
       setCatalogError('Unable to load marketplace data right now.');
     } finally {
@@ -216,9 +245,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   // Load authenticated user's profile, role, addresses, cart, wishlist, orders, and admin lists
+  // Never clears currentUser if profiles query fails or returns no row.
   const loadUserContext = useCallback(
-    async (authUserId: string) => {
+    async (authUser: SupabaseAuthUserLike) => {
       if (!supabase) return;
+      const authUserId = authUser.id;
+      const fallbackUser = buildUserFromSession(authUser);
+
       try {
         const [profileRes, addressRes, cartRes, wishRes, orderRes, couponRes] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', authUserId).maybeSingle(),
@@ -229,19 +262,30 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
           supabase.from('coupons').select('*').order('created_at', { ascending: false }),
         ]);
 
-        const addresses = (addressRes.data || []).map(mapAddressRow);
+        if (activeAuthUserIdRef.current !== authUserId) return;
 
-        if (profileRes.data) {
+        const addresses = !addressRes.error ? (addressRes.data || []).map(mapAddressRow) : [];
+
+        if (!profileRes.error && profileRes.data) {
           const mappedProfile = mapProfileRow(profileRes.data, addresses);
-          setCurrentUser(mappedProfile);
+          const mergedUser: UserProfile = {
+            ...fallbackUser,
+            ...mappedProfile,
+            fullName: mappedProfile.fullName || fallbackUser.fullName,
+            email: mappedProfile.email || fallbackUser.email,
+            avatarUrl: mappedProfile.avatarUrl || fallbackUser.avatarUrl,
+            savedAddresses: addresses,
+          };
+          setCurrentUser(mergedUser);
 
           // Admin-only collections
-          if (mappedProfile.role === 'admin') {
+          if (mergedUser.role === 'admin') {
             const [allProfilesRes, allSellersRes, allBannersRes] = await Promise.all([
               supabase.from('profiles').select('*').order('created_at', { ascending: false }),
               supabase.from('sellers').select('*').order('created_at', { ascending: false }),
               supabase.from('banners').select('*').order('display_order', { ascending: true }),
             ]);
+            if (activeAuthUserIdRef.current !== authUserId) return;
             if (!allProfilesRes.error) {
               setUsers((allProfilesRes.data || []).map((r) => mapProfileRow(r)));
             }
@@ -255,7 +299,17 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             setUsers([]);
           }
         } else {
-          setCurrentUser(null);
+          // Keep authenticated session user visible with metadata fallback name
+          setCurrentUser((prev) =>
+            prev && prev.id === authUserId
+              ? {
+                  ...prev,
+                  fullName: prev.fullName || getAuthDisplayName(authUser),
+                  savedAddresses: addresses.length > 0 ? addresses : prev.savedAddresses,
+                }
+              : buildUserFromSession(authUser, addresses)
+          );
+          setUsers([]);
         }
 
         if (!cartRes.error && cartRes.data) {
@@ -287,9 +341,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
 
         // Refresh products/sellers so RLS-scoped seller/admin views see pending items
-        await refreshCatalog();
+        if (!catalogSchemaMissingRef.current) {
+          await refreshCatalog();
+        }
       } catch (err) {
-        console.error('Failed to load user context from Supabase:', err);
+        console.error('Failed to enrich user context from Supabase:', err);
+        if (activeAuthUserIdRef.current !== authUserId) return;
+        setCurrentUser((prev) => (prev && prev.id === authUserId ? prev : fallbackUser));
       }
     },
     [refreshCatalog]
@@ -305,22 +363,47 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     let active = true;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active) return;
-      if (session?.user) {
-        loadUserContext(session.user.id).finally(() => {
-          if (active) setIsAuthReady(true);
-        });
-      } else {
-        setCurrentUser(null);
-        setIsAuthReady(true);
-      }
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!active) return;
+        if (session?.user) {
+          // Immediately populate React user state from Supabase session
+          activeAuthUserIdRef.current = session.user.id;
+          setCurrentUser((prev) =>
+            prev && prev.id === session.user.id ? prev : buildUserFromSession(session.user)
+          );
+          setIsAuthReady(true);
+          void loadUserContext(session.user);
+        } else {
+          activeAuthUserIdRef.current = null;
+          setCurrentUser(null);
+          setIsAuthReady(true);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to retrieve Supabase session:', err);
+        if (active) setIsAuthReady(true);
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        loadUserContext(session.user.id);
+        // Immediately reflect signed-in session without blocking on profiles query
+        activeAuthUserIdRef.current = session.user.id;
+        setCurrentUser((prev) =>
+          prev && prev.id === session.user.id
+            ? {
+                ...prev,
+                email: session.user.email || prev.email,
+                fullName: prev.fullName || getAuthDisplayName(session.user),
+                emailVerified: Boolean(session.user.email_confirmed_at) || prev.emailVerified,
+              }
+            : buildUserFromSession(session.user)
+        );
+        setIsAuthReady(true);
+        void loadUserContext(session.user);
       } else {
+        activeAuthUserIdRef.current = null;
         setCurrentUser(null);
         setUsers([]);
         setOrders([]);
@@ -328,6 +411,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setWishlist([]);
         setCoupons([]);
         setActiveCoupon(null);
+        setIsAuthReady(true);
       }
     });
 
@@ -367,7 +451,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return { success: false, error: error.message };
     }
     if (data.user) {
-      await loadUserContext(data.user.id);
+      activeAuthUserIdRef.current = data.user.id;
+      setCurrentUser((prev) =>
+        prev && prev.id === data.user!.id ? prev : buildUserFromSession(data.user!)
+      );
+      setIsAuthReady(true);
+      void loadUserContext(data.user);
     }
     showToast('Signed in successfully.');
     return { success: true };
@@ -393,7 +482,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return { success: false, error: error.message };
     }
     if (data.session && data.user) {
-      await loadUserContext(data.user.id);
+      activeAuthUserIdRef.current = data.user.id;
+      setCurrentUser((prev) =>
+        prev && prev.id === data.user!.id ? prev : buildUserFromSession(data.user!)
+      );
+      setIsAuthReady(true);
+      void loadUserContext(data.user);
       showToast(`Welcome to HaatBazaar, ${name.trim()}!`);
       return { success: true };
     }
@@ -436,6 +530,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const logout = async () => {
+    activeAuthUserIdRef.current = null;
     if (supabase) {
       await supabase.auth.signOut();
     }

@@ -117,6 +117,67 @@ export function slugify(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; message?: unknown };
+  const code = typeof record.code === 'string' ? record.code : '';
+  const message = typeof record.message === 'string' ? record.message : '';
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    /could not find the table .* in the schema cache/i.test(message) ||
+    /relation .* does not exist/i.test(message)
+  );
+}
+
+export interface SupabaseAuthUserLike {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  user_metadata?: Record<string, any> | null;
+}
+
+export function getAuthDisplayName(authUser: SupabaseAuthUserLike): string {
+  const meta = authUser.user_metadata || {};
+  const fromFull = typeof meta.full_name === 'string' ? meta.full_name.trim() : '';
+  const fromName = typeof meta.name === 'string' ? meta.name.trim() : '';
+  const fromEmail =
+    typeof authUser.email === 'string' && authUser.email.includes('@')
+      ? authUser.email.split('@')[0].trim()
+      : '';
+  return fromFull || fromName || fromEmail || 'Customer';
+}
+
+export function buildUserFromSession(
+  authUser: SupabaseAuthUserLike,
+  existingAddresses: Address[] = []
+): UserProfile {
+  const meta = authUser.user_metadata || {};
+  const avatarCandidate =
+    typeof meta.avatar_url === 'string'
+      ? meta.avatar_url
+      : typeof meta.picture === 'string'
+      ? meta.picture
+      : undefined;
+  const now = new Date().toISOString();
+  return {
+    id: String(authUser.id),
+    email: String(authUser.email || ''),
+    fullName: getAuthDisplayName(authUser),
+    phone: typeof meta.phone === 'string' ? meta.phone : undefined,
+    // Always default to least-privileged role until authoritative profiles row confirms role
+    role: 'customer',
+    avatarUrl: avatarCandidate ? sanitizeImageUrl(avatarCandidate) : undefined,
+    emailVerified: Boolean(authUser.email_confirmed_at),
+    savedAddresses: existingAddresses,
+    createdAt: String(authUser.created_at || now),
+    updatedAt: String(authUser.updated_at || now),
+    status: 'active',
+  };
+}
+
 export function mapAddressRow(row: Record<string, any>): Address {
   return {
     id: String(row.id),

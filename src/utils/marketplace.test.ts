@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildUserFromSession,
   calculateCartTotals,
   DEFAULT_EVERGREEN_BANNER,
+  getAuthDisplayName,
+  isMissingTableError,
   isSafeUrl,
   mapProductRow,
   mapProfileRow,
@@ -89,3 +92,84 @@ test('mapProductRow sanitizes unsafe image URLs', () => {
 test('slugify formats category and store slugs cleanly', () => {
   assert.equal(slugify('Computers & Laptops!'), 'computers-laptops');
 });
+
+test('getAuthDisplayName prioritizes full_name, then name, then email prefix, then Customer', () => {
+  assert.equal(
+    getAuthDisplayName({
+      id: 'u1',
+      email: 'alice@example.com',
+      user_metadata: { full_name: 'Alice Rai', name: 'A. Rai' },
+    }),
+    'Alice Rai'
+  );
+  assert.equal(
+    getAuthDisplayName({
+      id: 'u2',
+      email: 'bob@example.com',
+      user_metadata: { full_name: '   ', name: 'Bob Gurung' },
+    }),
+    'Bob Gurung'
+  );
+  assert.equal(
+    getAuthDisplayName({
+      id: 'u3',
+      email: 'charlie@example.com',
+      user_metadata: { full_name: '', name: '   ' },
+    }),
+    'charlie'
+  );
+  assert.equal(
+    getAuthDisplayName({
+      id: 'u4',
+      email: null,
+      user_metadata: {},
+    }),
+    'Customer'
+  );
+});
+
+test('buildUserFromSession defaults role to customer even if user_metadata claims admin and sanitizes avatarUrl', () => {
+  const user = buildUserFromSession({
+    id: 'auth-123',
+    email: 'shopper@example.com',
+    email_confirmed_at: '2027-01-01T00:00:00Z',
+    user_metadata: {
+      full_name: 'Sita Tamang',
+      role: 'admin',
+      avatar_url: 'javascript:alert(1)',
+    },
+  });
+  assert.equal(user.id, 'auth-123');
+  assert.equal(user.email, 'shopper@example.com');
+  assert.equal(user.fullName, 'Sita Tamang');
+  assert.equal(user.role, 'customer');
+  assert.equal(user.avatarUrl, '');
+  assert.equal(user.emailVerified, true);
+});
+
+test('isMissingTableError detects PGRST205, 42P01, and missing-table messages only', () => {
+  assert.equal(
+    isMissingTableError({
+      code: 'PGRST205',
+      message: "Could not find the table 'public.categories' in the schema cache",
+    }),
+    true
+  );
+  assert.equal(
+    isMissingTableError({
+      code: '42P01',
+      message: 'relation "public.products" does not exist',
+    }),
+    true
+  );
+  assert.equal(
+    isMissingTableError({
+      message: "Could not find the table 'public.categories' in the schema cache",
+    }),
+    true
+  );
+  assert.equal(isMissingTableError({ code: 'PGRST301', message: 'JWT invalid' }), false);
+  assert.equal(isMissingTableError(null), false);
+});
+
+

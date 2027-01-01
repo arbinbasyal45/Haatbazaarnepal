@@ -27,6 +27,7 @@ interface AdminDashboardProps {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) => {
   const {
     currentUser,
+    isAuthReady,
     users,
     sellers,
     products,
@@ -62,6 +63,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
   const [newBannerBadge, setNewBannerBadge] = useState('FEATURED');
   const [newBannerImg, setNewBannerImg] = useState('');
+
+  if (!isAuthReady) {
+    return (
+      <div className="container mx-auto px-4 py-16 text-center space-y-3">
+        <div className="w-8 h-8 border-4 border-purple-800 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-xs font-medium text-stone-500">Checking your account session...</p>
+      </div>
+    );
+  }
 
   if (!currentUser || currentUser.role !== 'admin') {
     return (

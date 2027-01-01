@@ -20,7 +20,7 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
-  const { categories, products, banners, reviews, isLoadingCatalog, catalogError, showToast } =
+  const { categories, products, banners, reviews, isLoadingCatalog, catalogError, refreshCatalog, showToast } =
     useMarketplace();
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -226,9 +226,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </section>
       ) : catalogError ? (
         <section className="container mx-auto px-4">
-          <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center space-y-2">
+          <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center space-y-3">
             <h2 className="text-base font-bold text-rose-900">Unable to load catalog</h2>
             <p className="text-xs text-rose-700">{catalogError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                void refreshCatalog();
+              }}
+              className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs px-4 py-2 rounded-lg transition-colors"
+            >
+              Retry
+            </button>
           </div>
         </section>
       ) : approvedProducts.length === 0 ? (

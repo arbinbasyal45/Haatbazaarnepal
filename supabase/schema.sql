@@ -21,6 +21,16 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles
+  add column if not exists full_name text not null default '',
+  add column if not exists phone text,
+  add column if not exists role text not null default 'customer',
+  add column if not exists avatar_url text,
+  add column if not exists email_verified boolean not null default false,
+  add column if not exists status text not null default 'active',
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
 -- Helper function to check admin role without RLS recursion
 create or replace function public.is_admin()
 returns boolean
@@ -47,7 +57,11 @@ begin
   values (
     new.id,
     new.email,
-    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+    coalesce(
+      nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data ->> 'name'), ''),
+      split_part(new.email, '@', 1)
+    ),
     coalesce(new.email_confirmed_at is not null, false),
     'customer'
   )
@@ -98,6 +112,8 @@ create table if not exists public.addresses (
   is_default boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table public.addresses
+  add column if not exists user_id uuid references public.profiles (id) on delete cascade;
 create index if not exists idx_addresses_user_id on public.addresses (user_id);
 
 -- -----------------------------------------------------------------------------
@@ -177,6 +193,39 @@ create table if not exists public.products (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Ensure legacy/partial public.products tables have all required columns before creating indexes & policies
+alter table public.products
+  add column if not exists seller_id uuid references public.sellers (id) on delete cascade,
+  add column if not exists seller_store_name text not null default '',
+  add column if not exists title text not null default '',
+  add column if not exists slug text not null default '',
+  add column if not exists description text not null default '',
+  add column if not exists category_id uuid references public.categories (id) on delete set null,
+  add column if not exists category_name text not null default 'General',
+  add column if not exists brand text not null default '',
+  add column if not exists price numeric(12, 2) not null default 0,
+  add column if not exists discount_price numeric(12, 2),
+  add column if not exists images jsonb not null default '[]'::jsonb,
+  add column if not exists stock integer not null default 0,
+  add column if not exists condition text not null default 'New',
+  add column if not exists specifications jsonb not null default '[]'::jsonb,
+  add column if not exists location_city text not null default 'Kathmandu',
+  add column if not exists location_province text not null default 'Bagmati Province',
+  add column if not exists is_available boolean not null default true,
+  add column if not exists is_featured boolean not null default false,
+  add column if not exists is_trending boolean not null default false,
+  add column if not exists is_latest boolean not null default true,
+  add column if not exists is_best_seller boolean not null default false,
+  add column if not exists approval_status text not null default 'pending',
+  add column if not exists rating numeric(3, 2) not null default 0,
+  add column if not exists review_count integer not null default 0,
+  add column if not exists views_count integer not null default 0,
+  add column if not exists sales_count integer not null default 0,
+  add column if not exists delivery_time_days integer default 2,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
 create index if not exists idx_products_category_id on public.products (category_id);
 create index if not exists idx_products_seller_id on public.products (seller_id);
 create index if not exists idx_products_approval_status on public.products (approval_status);
@@ -262,6 +311,11 @@ create table if not exists public.orders (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.orders
+  add column if not exists user_id uuid references public.profiles (id) on delete restrict,
+  add column if not exists payment_status text not null default 'pending',
+  add column if not exists order_status text not null default 'pending',
+  add column if not exists seller_ids jsonb not null default '[]'::jsonb;
 create index if not exists idx_orders_user_id on public.orders (user_id);
 
 -- -----------------------------------------------------------------------------
@@ -280,6 +334,10 @@ create table if not exists public.reviews (
   status text not null default 'published' check (status in ('published', 'hidden')),
   created_at timestamptz not null default now()
 );
+alter table public.reviews
+  add column if not exists product_id uuid references public.products (id) on delete cascade,
+  add column if not exists user_id uuid references public.profiles (id) on delete cascade,
+  add column if not exists status text not null default 'published';
 create index if not exists idx_reviews_product_id on public.reviews (product_id);
 
 -- -----------------------------------------------------------------------------
@@ -323,22 +381,28 @@ alter table public.reviews enable row level security;
 alter table public.website_settings enable row level security;
 
 -- Profiles
+drop policy if exists "Users can view own profile or admin" on public.profiles;
 create policy "Users can view own profile or admin" on public.profiles
   for select using (id = auth.uid() or public.is_admin());
+drop policy if exists "Users can update own profile or admin" on public.profiles;
 create policy "Users can update own profile or admin" on public.profiles
   for update using (id = auth.uid() or public.is_admin())
   with check (id = auth.uid() or public.is_admin());
 
 -- Addresses
+drop policy if exists "Users manage own addresses" on public.addresses;
 create policy "Users manage own addresses" on public.addresses
   for all using (user_id = auth.uid() or public.is_admin())
   with check (user_id = auth.uid() or public.is_admin());
 
 -- Sellers
+drop policy if exists "Public can view approved sellers" on public.sellers;
 create policy "Public can view approved sellers" on public.sellers
   for select using (status = 'approved' or user_id = auth.uid() or public.is_admin());
+drop policy if exists "Authenticated users can apply as seller" on public.sellers;
 create policy "Authenticated users can apply as seller" on public.sellers
   for insert with check (auth.uid() = user_id and status = 'pending');
+drop policy if exists "Sellers update own store or admin" on public.sellers;
 create policy "Sellers update own store or admin" on public.sellers
   for update using (user_id = auth.uid() or public.is_admin())
   with check (
@@ -347,17 +411,21 @@ create policy "Sellers update own store or admin" on public.sellers
   );
 
 -- Categories
+drop policy if exists "Public can read categories" on public.categories;
 create policy "Public can read categories" on public.categories for select using (true);
+drop policy if exists "Admins manage categories" on public.categories;
 create policy "Admins manage categories" on public.categories
   for all using (public.is_admin()) with check (public.is_admin());
 
 -- Products
+drop policy if exists "Public can read approved products" on public.products;
 create policy "Public can read approved products" on public.products
   for select using (
     approval_status = 'approved'
     or public.is_admin()
     or exists (select 1 from public.sellers s where s.id = products.seller_id and s.user_id = auth.uid())
   );
+drop policy if exists "Approved sellers insert own products" on public.products;
 create policy "Approved sellers insert own products" on public.products
   for insert with check (
     public.is_admin()
@@ -366,6 +434,7 @@ create policy "Approved sellers insert own products" on public.products
       and exists (select 1 from public.sellers s where s.id = products.seller_id and s.user_id = auth.uid() and s.status = 'approved')
     )
   );
+drop policy if exists "Sellers update own products or admin" on public.products;
 create policy "Sellers update own products or admin" on public.products
   for update using (
     public.is_admin()
@@ -378,6 +447,7 @@ create policy "Sellers update own products or admin" on public.products
       and approval_status = (select p.approval_status from public.products p where p.id = products.id)
     )
   );
+drop policy if exists "Sellers delete own products or admin" on public.products;
 create policy "Sellers delete own products or admin" on public.products
   for delete using (
     public.is_admin()
@@ -385,26 +455,33 @@ create policy "Sellers delete own products or admin" on public.products
   );
 
 -- Banners
+drop policy if exists "Public can read active banners" on public.banners;
 create policy "Public can read active banners" on public.banners
   for select using (active = true or public.is_admin());
+drop policy if exists "Admins manage banners" on public.banners;
 create policy "Admins manage banners" on public.banners
   for all using (public.is_admin()) with check (public.is_admin());
 
 -- Coupons
+drop policy if exists "Authenticated users read active coupons" on public.coupons;
 create policy "Authenticated users read active coupons" on public.coupons
   for select using ((is_active = true and auth.uid() is not null) or public.is_admin());
+drop policy if exists "Admins manage coupons" on public.coupons;
 create policy "Admins manage coupons" on public.coupons
   for all using (public.is_admin()) with check (public.is_admin());
 
 -- Cart items
+drop policy if exists "Users manage own cart" on public.cart_items;
 create policy "Users manage own cart" on public.cart_items
   for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- Wishlists
+drop policy if exists "Users manage own wishlist" on public.wishlists;
 create policy "Users manage own wishlist" on public.wishlists
   for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- Orders
+drop policy if exists "Customers, involved sellers, and admins view orders" on public.orders;
 create policy "Customers, involved sellers, and admins view orders" on public.orders
   for select using (
     user_id = auth.uid()
@@ -414,12 +491,14 @@ create policy "Customers, involved sellers, and admins view orders" on public.or
       where s.user_id = auth.uid() and orders.seller_ids ? s.id::text
     )
   );
+drop policy if exists "Customers create own pending orders" on public.orders;
 create policy "Customers create own pending orders" on public.orders
   for insert with check (
     user_id = auth.uid()
     and payment_status = 'pending'
     and order_status = 'pending'
   );
+drop policy if exists "Admins or involved sellers update order status" on public.orders;
 create policy "Admins or involved sellers update order status" on public.orders
   for update using (
     public.is_admin()
@@ -431,14 +510,22 @@ create policy "Admins or involved sellers update order status" on public.orders
   );
 
 -- Reviews
+drop policy if exists "Public can read published reviews" on public.reviews;
 create policy "Public can read published reviews" on public.reviews
   for select using (status = 'published' or user_id = auth.uid() or public.is_admin());
+drop policy if exists "Authenticated users create own reviews" on public.reviews;
 create policy "Authenticated users create own reviews" on public.reviews
   for insert with check (user_id = auth.uid());
+drop policy if exists "Admins moderate reviews" on public.reviews;
 create policy "Admins moderate reviews" on public.reviews
   for update using (public.is_admin()) with check (public.is_admin());
 
 -- Website settings
+drop policy if exists "Public can read website settings" on public.website_settings;
 create policy "Public can read website settings" on public.website_settings for select using (true);
+drop policy if exists "Admins update website settings" on public.website_settings;
 create policy "Admins update website settings" on public.website_settings
   for all using (public.is_admin()) with check (public.is_admin());
+
+-- Refresh PostgREST schema cache immediately so tables are visible without PGRST205
+notify pgrst, 'reload schema';

@@ -25,6 +25,7 @@ interface CustomerDashboardProps {
 export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate }) => {
   const {
     currentUser,
+    isAuthReady,
     orders,
     wishlist,
     products,
@@ -46,6 +47,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
   const [newAddrStreet, setNewAddrStreet] = useState('');
   const [newAddrCity, setNewAddrCity] = useState('Kathmandu');
   const [newAddrProvince, setNewAddrProvince] = useState('Bagmati Province');
+
+  if (!isAuthReady) {
+    return (
+      <div className="container mx-auto px-4 py-16 text-center space-y-3" data-testid="auth-loading">
+        <div className="w-8 h-8 border-4 border-emerald-800 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-xs font-medium text-stone-500">Checking your account session...</p>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -110,18 +120,20 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
           {currentUser.avatarUrl ? (
             <img
               src={currentUser.avatarUrl}
-              alt={currentUser.fullName}
+              alt={currentUser.fullName || currentUser.email}
               className="w-16 h-16 rounded-full object-cover ring-2 ring-emerald-700/20"
             />
           ) : (
             <div className="w-16 h-16 rounded-full bg-emerald-800 text-white font-black text-xl flex items-center justify-center">
-              {currentUser.fullName.charAt(0)}
+              {(currentUser.fullName || currentUser.email.split('@')[0] || 'U').charAt(0).toUpperCase()}
             </div>
           )}
 
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-black font-serif text-stone-900">{currentUser.fullName}</h2>
+              <h2 className="text-xl font-black font-serif text-stone-900">
+                {currentUser.fullName || currentUser.email.split('@')[0]}
+              </h2>
               <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full uppercase">
                 {currentUser.role}
               </span>
