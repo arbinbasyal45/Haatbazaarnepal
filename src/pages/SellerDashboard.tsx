@@ -455,12 +455,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                       <select
                         value={ord.orderStatus}
                         onChange={(e) =>
-                          updateOrderStatus(
-                            ord.id,
-                            e.target.value as OrderStatus,
-                            Seller marked as ${e.target.value}
-                          )
-                        }
+  updateOrderStatus(
+    ord.id,
+    e.target.value as OrderStatus,
+    `Seller marked as ${e.target.value}`
+  )
+}
                         className="bg-stone-50 border border-stone-300 rounded px-2 py-1 text-xs font-bold text-stone-800"
                       >
                         <option value="pending">Pending</option>
