@@ -30,6 +30,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
   initialStep = 'cart'
 }) => {
   const {
+    products,
     cart,
     updateCartQuantity,
     removeFromCart,
@@ -287,60 +288,86 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
               </div>
 
               <div className="divide-y divide-stone-100">
-                {cart.map((item) => (
-                  <div key={item.productId} className="py-4 flex gap-4 items-center">
-                    <img
-                      src={item.product.images[0]}
-                      alt={item.product.title}
-                      className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
-                    />
+                {cart.map((item) => {
+                  const availableStock = Math.max(
+                    0,
+                    products.find((p) => p.id === item.productId)?.stock ?? item.product.stock
+                  );
+                  const atMaxStock = item.quantity >= availableStock;
 
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[10px] uppercase font-bold text-emerald-800">
-                        {item.product.brand} &bull; {item.product.sellerStoreName}
+                  return (
+                    <div key={item.productId} className="py-4 flex gap-4 items-center">
+                      <img
+                        src={item.product.images[0]}
+                        alt={item.product.title}
+                        className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
+                      />
+
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[10px] uppercase font-bold text-emerald-800">
+                          {item.product.brand} &bull; {item.product.sellerStoreName}
+                        </div>
+                        <h4
+                          onClick={() => onNavigate('product-detail', { productId: item.productId })}
+                          className="text-xs sm:text-sm font-bold text-stone-900 hover:text-emerald-800 cursor-pointer truncate"
+                        >
+                          {item.product.title}
+                        </h4>
+                        <div className="text-xs font-serif font-black text-stone-900 mt-1">
+                          Rs. {item.selectedPrice.toLocaleString('en-IN')}
+                        </div>
+                        {availableStock <= 0 ? (
+                          <div className="text-[10px] font-semibold text-rose-600 mt-0.5">
+                            Out of stock
+                          </div>
+                        ) : atMaxStock ? (
+                          <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                            Max stock reached ({availableStock} available)
+                          </div>
+                        ) : null}
                       </div>
-                      <h4
-                        onClick={() => onNavigate('product-detail', { productId: item.productId })}
-                        className="text-xs sm:text-sm font-bold text-stone-900 hover:text-emerald-800 cursor-pointer truncate"
-                      >
-                        {item.product.title}
-                      </h4>
-                      <div className="text-xs font-serif font-black text-stone-900 mt-1">
-                        Rs. {item.selectedPrice.toLocaleString('en-IN')}
+
+                      {/* Quantity Controls */}
+                      <div className="flex items-center border border-stone-200 rounded-lg overflow-hidden shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQuantity(item.productId, item.quantity - 1)}
+                          className="p-1.5 bg-stone-50 hover:bg-stone-100 text-stone-700"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="px-3 text-xs font-bold text-stone-900">{item.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCartQuantity(
+                              item.productId,
+                              Math.min(availableStock, item.quantity + 1)
+                            )
+                          }
+                          disabled={atMaxStock}
+                          className="p-1.5 bg-stone-50 hover:bg-stone-100 text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="text-xs font-bold text-stone-900 font-mono">
+                          Rs. {(item.selectedPrice * item.quantity).toLocaleString('en-IN')}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.productId)}
+                          className="text-stone-400 hover:text-rose-600 p-1 transition-colors mt-1"
+                          title="Remove"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-
-                    {/* Quantity Controls */}
-                    <div className="flex items-center border border-stone-200 rounded-lg overflow-hidden shrink-0">
-                      <button
-                        onClick={() => updateCartQuantity(item.productId, item.quantity - 1)}
-                        className="p-1.5 bg-stone-50 hover:bg-stone-100 text-stone-700"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-3 text-xs font-bold text-stone-900">{item.quantity}</span>
-                      <button
-                        onClick={() => updateCartQuantity(item.productId, item.quantity + 1)}
-                        className="p-1.5 bg-stone-50 hover:bg-stone-100 text-stone-700"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-bold text-stone-900 font-mono">
-                        Rs. {(item.selectedPrice * item.quantity).toLocaleString('en-IN')}
-                      </div>
-                      <button
-                        onClick={() => removeFromCart(item.productId)}
-                        className="text-stone-400 hover:text-rose-600 p-1 transition-colors mt-1"
-                        title="Remove"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : (

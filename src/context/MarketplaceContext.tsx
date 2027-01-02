@@ -25,8 +25,11 @@ import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase
 import {
   buildUserFromSession,
   calculateCartTotals,
+  clampQuantityToStock,
   DEFAULT_SETTINGS,
   getAuthDisplayName,
+  getRemainingStock,
+  getStockLimitMessage,
   isMissingTableError,
   mapAddressRow,
   mapBannerRow,
@@ -103,7 +106,7 @@ interface MarketplaceContextType {
 
   // Cart & Wishlist
   cart: CartItem[];
-  addToCart: (product: Product, quantity?: number) => Promise<void>;
+  addToCart: (product: Product, quantity?: number) => Promise<boolean>;
   updateCartQuantity: (productId: string, quantity: number) => Promise<void>;
   removeFromCart: (productId: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -909,10 +912,28 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Cart
-  const addToCart = async (product: Product, quantity = 1) => {
-    const priceToCharge = product.discountPrice ?? product.price;
+  const addToCart = async (product: Product, quantity = 1): Promise<boolean> => {
+    const liveProduct = products.find((p) => p.id === product.id) ?? product;
+    const stock = Math.max(0, liveProduct.stock);
+    const priceToCharge = liveProduct.discountPrice ?? liveProduct.price;
     const existing = cart.find((item) => item.productId === product.id);
-    const nextQty = (existing?.quantity || 0) + quantity;
+    const existingQty = existing?.quantity || 0;
+    const remaining = getRemainingStock(stock, existingQty);
+
+    if (stock <= 0 || remaining <= 0) {
+      showToast(getStockLimitMessage(stock, existingQty));
+      return false;
+    }
+
+    const requestedTotal = existingQty + Math.max(0, Math.floor(quantity));
+    if (requestedTotal <= existingQty) {
+      return false;
+    }
+
+    const nextQty = clampQuantityToStock(requestedTotal, stock);
+    if (requestedTotal > stock) {
+      showToast(getStockLimitMessage(stock, existingQty));
+    }
 
     if (currentUser && supabase) {
       const { error } = await supabase.from('cart_items').upsert(
@@ -925,7 +946,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       );
       if (error) {
         showToast(error.message);
-        return;
+        return false;
       }
     }
 
@@ -933,12 +954,23 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const idx = prev.findIndex((i) => i.productId === product.id);
       if (idx > -1) {
         const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: nextQty, selectedPrice: priceToCharge };
+        copy[idx] = {
+          ...copy[idx],
+          product: liveProduct,
+          quantity: nextQty,
+          selectedPrice: priceToCharge,
+        };
         return copy;
       }
-      return [...prev, { productId: product.id, product, quantity, selectedPrice: priceToCharge }];
+      return [
+        ...prev,
+        { productId: product.id, product: liveProduct, quantity: nextQty, selectedPrice: priceToCharge },
+      ];
     });
-    showToast(`Added "${product.title.slice(0, 30)}" to cart.`);
+    if (requestedTotal <= stock) {
+      showToast(`Added "${liveProduct.title.slice(0, 30)}" to cart.`);
+    }
+    return true;
   };
 
   const updateCartQuantity = async (productId: string, quantity: number) => {
@@ -946,10 +978,29 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       await removeFromCart(productId);
       return;
     }
+
+    const liveProduct = products.find((p) => p.id === productId);
+    const cartItem = cart.find((item) => item.productId === productId);
+    const stock = liveProduct?.stock ?? cartItem?.product.stock;
+
+    let nextQty = Math.floor(quantity);
+    if (typeof stock === 'number') {
+      const clampedQty = clampQuantityToStock(nextQty, stock);
+      if (clampedQty <= 0) {
+        await removeFromCart(productId);
+        showToast('This product is currently out of stock and was removed from your cart.');
+        return;
+      }
+      if (nextQty > stock) {
+        showToast(getStockLimitMessage(stock, 0));
+      }
+      nextQty = clampedQty;
+    }
+
     if (currentUser && supabase) {
       const { error } = await supabase
         .from('cart_items')
-        .update({ quantity })
+        .update({ quantity: nextQty })
         .eq('user_id', currentUser.id)
         .eq('product_id', productId);
       if (error) {
@@ -957,7 +1008,9 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         return;
       }
     }
-    setCart((prev) => prev.map((item) => (item.productId === productId ? { ...item, quantity } : item)));
+    setCart((prev) =>
+      prev.map((item) => (item.productId === productId ? { ...item, quantity: nextQty } : item))
+    );
   };
 
   const removeFromCart = async (productId: string) => {

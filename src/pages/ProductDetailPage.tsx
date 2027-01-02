@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Star,
   ShieldCheck,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductCard } from '../components/ProductCard';
+import { getRemainingStock, getStockLimitMessage } from '../utils/marketplace';
 
 interface ProductDetailPageProps {
   productId: string;
@@ -32,6 +33,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     reviews,
     addReview,
     currentUser,
+    cart,
     addToCart,
     wishlist,
     toggleWishlist,
@@ -42,6 +44,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const product = products.find((p) => p.id === productId);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [stockError, setStockError] = useState<string | null>(null);
+
+  const existingQty = product ? cart.find((item) => item.productId === product.id)?.quantity || 0 : 0;
+  const remaining = product ? getRemainingStock(product.stock, existingQty) : 0;
+
+  useEffect(() => {
+    setStockError(null);
+    setQuantity((prev) => {
+      if (remaining <= 0) return 0;
+      return Math.min(remaining, Math.max(1, prev || 1));
+    });
+  }, [productId, remaining]);
 
   // Review submission state
   const [newRating, setNewRating] = useState(5);
@@ -107,6 +121,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const discountPercent = hasDiscount
     ? Math.round(((product.price - product.discountPrice!) / product.price) * 100)
     : 0;
+  const effectiveQuantity = remaining === 0 ? 0 : Math.min(remaining, Math.max(1, quantity));
+
+  const handleAddToCartClick = async (): Promise<boolean> => {
+    if (remaining <= 0 || existingQty + effectiveQuantity > product.stock) {
+      const message = getStockLimitMessage(product.stock, existingQty);
+      setStockError(message);
+      showToast(message);
+      return false;
+    }
+    setStockError(null);
+    return addToCart(product, effectiveQuantity);
+  };
+
+  const handleBuyNowClick = async () => {
+    const added = await handleAddToCartClick();
+    if (added) {
+      onNavigate('checkout');
+    }
+  };
 
   return (
     <div className="container mx-auto px-4 py-6 space-y-10">
@@ -246,47 +279,71 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           {/* Action Row */}
           <div className="space-y-4 pt-4 border-t border-stone-100">
             {/* Quantity Selector */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <span className="text-xs font-bold text-stone-700">Quantity:</span>
               <div className="flex items-center border border-stone-300 rounded-lg overflow-hidden">
                 <button
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm"
+                  type="button"
+                  onClick={() => {
+                    setStockError(null);
+                    setQuantity(Math.max(1, effectiveQuantity - 1));
+                  }}
+                  disabled={remaining === 0 || effectiveQuantity <= 1}
+                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   -
                 </button>
-                <span className="px-4 py-1.5 text-xs font-bold text-stone-900">{quantity}</span>
+                <span className="px-4 py-1.5 text-xs font-bold text-stone-900">{effectiveQuantity}</span>
                 <button
-                  onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
-                  disabled={quantity >= product.stock}
-                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm disabled:opacity-40"
+                  type="button"
+                  onClick={() => {
+                    setStockError(null);
+                    setQuantity(Math.min(remaining, effectiveQuantity + 1));
+                  }}
+                  disabled={remaining === 0 || effectiveQuantity >= remaining}
+                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   +
                 </button>
               </div>
               <span className="text-xs text-stone-500">
-                {product.stock > 0 ? `${product.stock} items available in stock` : 'Out of stock'}
+                {product.stock <= 0
+                  ? 'Out of stock'
+                  : remaining === 0
+                  ? `Only ${product.stock} left in stock (all in your cart)`
+                  : existingQty > 0
+                  ? `${remaining} more available (${existingQty} already in your cart)`
+                  : `${product.stock} items available in stock`}
               </span>
             </div>
+
+            {stockError && (
+              <p className="text-xs font-semibold text-rose-600" role="alert">
+                {stockError}
+              </p>
+            )}
 
             {/* Buttons */}
             <div className="flex flex-wrap items-center gap-3">
               <button
-                onClick={() => addToCart(product, quantity)}
-                disabled={product.stock === 0}
-                className="flex-1 bg-emerald-800 hover:bg-emerald-900 text-white font-bold py-3 px-6 rounded-xl flex items-center justify-center gap-2 text-sm transition-all shadow-md shadow-emerald-900/10 disabled:opacity-50"
+                type="button"
+                onClick={() => {
+                  void handleAddToCartClick();
+                }}
+                disabled={remaining === 0}
+                className="flex-1 bg-emerald-800 hover:bg-emerald-900 text-white font-bold py-3 px-6 rounded-xl flex items-center justify-center gap-2 text-sm transition-all shadow-md shadow-emerald-900/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ShoppingCart className="w-4 h-4" />
                 <span>Add to Shopping Cart</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
-                  addToCart(product, quantity);
-                  onNavigate('checkout');
+                  void handleBuyNowClick();
                 }}
-                disabled={product.stock === 0}
-                className="bg-amber-400 hover:bg-amber-300 text-stone-950 font-black py-3 px-6 rounded-xl text-sm transition-all shadow-md shadow-amber-400/20 disabled:opacity-50"
+                disabled={remaining === 0}
+                className="bg-amber-400 hover:bg-amber-300 text-stone-950 font-black py-3 px-6 rounded-xl text-sm transition-all shadow-md shadow-amber-400/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Buy Now with 1-Click
               </button>

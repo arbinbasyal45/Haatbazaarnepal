@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   buildUserFromSession,
   calculateCartTotals,
+  clampQuantityToStock,
   DEFAULT_EVERGREEN_BANNER,
   getAuthDisplayName,
+  getRemainingStock,
+  getStockLimitMessage,
   isMissingTableError,
   isSafeUrl,
   mapProductRow,
@@ -171,5 +174,23 @@ test('isMissingTableError detects PGRST205, 42P01, and missing-table messages on
   assert.equal(isMissingTableError({ code: 'PGRST301', message: 'JWT invalid' }), false);
   assert.equal(isMissingTableError(null), false);
 });
+
+test('stock helpers compute remaining stock, clamp quantities, and format messages', () => {
+  assert.equal(getRemainingStock(5, 2), 3);
+  assert.equal(getRemainingStock(5, 7), 0);
+  assert.equal(getRemainingStock(0, 0), 0);
+
+  assert.equal(clampQuantityToStock(10, 4), 4);
+  assert.equal(clampQuantityToStock(-2, 4), 0);
+  assert.equal(clampQuantityToStock(2.9, 4), 2);
+
+  assert.equal(
+    getStockLimitMessage(3, 3),
+    'Only 3 left in stock (you already have 3 in your cart).'
+  );
+  assert.equal(getStockLimitMessage(3, 0), 'Only 3 left in stock.');
+  assert.equal(getStockLimitMessage(0, 0), 'This product is currently out of stock.');
+});
+
 
 

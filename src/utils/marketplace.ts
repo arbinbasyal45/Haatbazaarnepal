@@ -130,6 +130,24 @@ export function isMissingTableError(err: unknown): boolean {
   );
 }
 
+export function getRemainingStock(stock: number, existingQty: number): number {
+  return Math.max(0, Math.max(0, stock) - Math.max(0, existingQty));
+}
+
+export function clampQuantityToStock(requestedQty: number, stock: number): number {
+  return Math.max(0, Math.min(Math.max(0, stock), Math.floor(requestedQty)));
+}
+
+export function getStockLimitMessage(stock: number, existingQty: number): string {
+  if (stock <= 0) {
+    return 'This product is currently out of stock.';
+  }
+  if (existingQty > 0) {
+    return `Only ${stock} left in stock (you already have ${existingQty} in your cart).`;
+  }
+  return `Only ${stock} left in stock.`;
+}
+
 export interface SupabaseAuthUserLike {
   id: string;
   email?: string | null;
