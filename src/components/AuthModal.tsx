@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { X, Lock, Mail, User, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { X, Lock, Mail, User, AlertCircle, CheckCircle2, Send } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import {
   formatOAuthErrorMessage,
+  isEmailVerificationError,
   isGoogleAuthEnabled,
+  LAST_SIGNUP_EMAIL_KEY,
   parseOAuthCallbackError,
   stripOAuthErrorParams,
 } from '../lib/authHelpers';
@@ -13,6 +15,8 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   initialError?: string | null;
+  initialEmail?: string | null;
+  allowResendConfirmation?: boolean;
   onClearInitialError?: () => void;
 }
 
@@ -21,15 +25,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
   initialError,
+  initialEmail,
+  allowResendConfirmation = false,
   onClearInitialError,
 }) => {
-  const { login, register, signInWithGoogle, resetPassword, isConfigured } = useMarketplace();
+  const {
+    login,
+    register,
+    resendConfirmationEmail,
+    signInWithGoogle,
+    resetPassword,
+    isConfigured,
+  } = useMarketplace();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [showResendButton, setShowResendButton] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -37,17 +52,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+
+    if (initialEmail) {
+      setEmail(initialEmail);
+    } else {
+      try {
+        const saved = window.localStorage.getItem(LAST_SIGNUP_EMAIL_KEY);
+        if (saved && !email) setEmail(saved);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     if (initialError) {
       setMode('login');
       setErrorMsg(initialError);
       setInfoMsg(null);
+      setShowResendButton(
+        allowResendConfirmation || isEmailVerificationError(initialError)
+      );
       return;
     }
+
+    if (allowResendConfirmation) {
+      setShowResendButton(true);
+    }
+
     const urlOAuthErr = parseOAuthCallbackError(window.location.search, window.location.hash);
     if (urlOAuthErr) {
       setMode('login');
       setErrorMsg(urlOAuthErr.message);
       setInfoMsg(null);
+      setShowResendButton(urlOAuthErr.isEmailLinkError);
       const cleanedUrl = stripOAuthErrorParams(
         window.location.pathname,
         window.location.search,
@@ -55,14 +91,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       );
       window.history.replaceState({}, '', cleanedUrl);
     }
-  }, [isOpen, initialError]);
+  }, [isOpen, initialError, initialEmail, allowResendConfirmation]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
     setErrorMsg(null);
     setInfoMsg(null);
+    setShowResendButton(false);
     setIsGoogleLoading(false);
+    setIsResending(false);
     if (onClearInitialError) onClearInitialError();
     onClose();
   };
@@ -71,20 +109,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMode(next);
     setErrorMsg(null);
     setInfoMsg(null);
+    setShowResendButton(false);
     if (onClearInitialError) onClearInitialError();
+  };
+
+  const handleResendConfirmation = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    if (!email.trim()) {
+      setErrorMsg('Please enter your email address above first.');
+      return;
+    }
+    setIsResending(true);
+    try {
+      const res = await resendConfirmationEmail(email);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Unable to resend confirmation email.');
+        return;
+      }
+      setInfoMsg(`A new confirmation email has been sent to ${email.trim()}. Please check your inbox and spam folder.`);
+    } finally {
+      setIsResending(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+    setShowResendButton(false);
     setIsLoading(true);
 
     try {
       if (mode === 'login') {
         const res = await login(email, password);
         if (!res.success) {
-          setErrorMsg(res.error || 'Unable to sign in.');
+          const rawErr = res.error || 'Unable to sign in.';
+          if (isEmailVerificationError(rawErr)) {
+            setErrorMsg(formatOAuthErrorMessage(rawErr));
+            setShowResendButton(true);
+          } else {
+            setErrorMsg(rawErr);
+          }
           return;
         }
         onClose();
@@ -100,7 +166,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           return;
         }
         if (res.needsEmailConfirmation) {
-          setInfoMsg('Account created! Please check your email inbox to verify your account before signing in.');
+          setInfoMsg(
+            `Account created! We sent a confirmation link to ${email.trim()}. Click it to verify your account and return to HaatBazaar.`
+          );
+          setShowResendButton(true);
           setPassword('');
           return;
         }
@@ -201,6 +270,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
             <span>{infoMsg}</span>
           </div>
+        )}
+
+        {showResendButton && mode !== 'forgot' && (
+          <button
+            type="button"
+            onClick={handleResendConfirmation}
+            disabled={isResending || !isConfigured}
+            className="w-full border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold py-2.5 px-4 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{isResending ? 'Sending confirmation email...' : 'Resend confirmation email'}</span>
+          </button>
         )}
 
         {mode !== 'forgot' && (

@@ -22,7 +22,12 @@ import {
   WebsiteSettings,
 } from '../types';
 import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
-import { formatOAuthErrorMessage, isGoogleAuthEnabled } from '../lib/authHelpers';
+import {
+  buildAuthCallbackUrl,
+  formatOAuthErrorMessage,
+  isGoogleAuthEnabled,
+  LAST_SIGNUP_EMAIL_KEY,
+} from '../lib/authHelpers';
 import {
   buildUserFromSession,
   calculateCartTotals,
@@ -74,7 +79,13 @@ interface MarketplaceContextType {
   sellers: SellerProfile[];
   currentSeller: SellerProfile | null;
   login: (email: string, password: string) => Promise<AuthResult>;
-  register: (name: string, email: string, password: string) => Promise<AuthResult>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    nextPath?: string
+  ) => Promise<AuthResult>;
+  resendConfirmationEmail: (email: string, nextPath?: string) => Promise<AuthResult>;
   signInWithGoogle: () => Promise<AuthResult>;
   resetPassword: (email: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
@@ -328,9 +339,18 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             fullName: mappedProfile.fullName || fallbackUser.fullName,
             email: mappedProfile.email || fallbackUser.email,
             avatarUrl: mappedProfile.avatarUrl || fallbackUser.avatarUrl,
+            emailVerified: mappedProfile.emailVerified || Boolean(authUser.email_confirmed_at),
             savedAddresses: addresses,
           };
           setCurrentUser(mergedUser);
+
+          // Best-effort sync email_verified = true when Supabase Auth confirms the user's email
+          if (authUser.email_confirmed_at && !mappedProfile.emailVerified) {
+            void supabase
+              .from('profiles')
+              .update({ email_verified: true })
+              .eq('id', authUserId);
+          }
 
           // Admin-only collections
           if (mergedUser.role === 'admin') {
@@ -516,17 +536,25 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return { success: true };
   };
 
-  const register = async (name: string, email: string, password: string): Promise<AuthResult> => {
+  const register = async (
+    name: string,
+    email: string,
+    password: string,
+    nextPath?: string
+  ): Promise<AuthResult> => {
     if (!supabase) {
       return {
         success: false,
         error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
       };
     }
+    const cleanEmail = email.trim();
+    const emailRedirectTo = buildAuthCallbackUrl(window.location.origin, nextPath);
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: cleanEmail,
       password,
       options: {
+        emailRedirectTo,
         data: {
           full_name: name.trim(),
         },
@@ -534,6 +562,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
     if (error) {
       return { success: false, error: error.message };
+    }
+    try {
+      window.localStorage.setItem(LAST_SIGNUP_EMAIL_KEY, cleanEmail);
+    } catch {
+      // Ignore storage errors in restricted contexts
     }
     if (data.session && data.user) {
       activeAuthUserIdRef.current = data.user.id;
@@ -546,6 +579,47 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return { success: true };
     }
     return { success: true, needsEmailConfirmation: true };
+  };
+
+  const resendConfirmationEmail = async (
+    email: string,
+    nextPath?: string
+  ): Promise<AuthResult> => {
+    if (!supabase) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+      };
+    }
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      return { success: false, error: 'Please enter your email address first.' };
+    }
+    const emailRedirectTo = buildAuthCallbackUrl(window.location.origin, nextPath);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: cleanEmail,
+        options: {
+          emailRedirectTo,
+        },
+      });
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      try {
+        window.localStorage.setItem(LAST_SIGNUP_EMAIL_KEY, cleanEmail);
+      } catch {
+        // Ignore storage errors
+      }
+      showToast('Confirmation email sent. Please check your inbox.');
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Unable to resend confirmation email.',
+      };
+    }
   };
 
   const signInWithGoogle = async (): Promise<AuthResult> => {
@@ -2054,6 +2128,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         currentSeller,
         login,
         register,
+        resendConfirmationEmail,
         signInWithGoogle,
         resetPassword,
         logout,
