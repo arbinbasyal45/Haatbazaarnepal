@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { uploadProductImage } from '../lib/uploadProductImage';
   Store,
   Package,
   TrendingUp,
+  import {
   DollarSign,
   Plus,
   Edit,
@@ -14,7 +15,7 @@ import { uploadProductImage } from '../lib/uploadProductImage';
   Upload,
   ChevronRight,
   Eye,
-  Settings
+  Settings,
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
