@@ -14,11 +14,18 @@ import {
   Upload,
   ChevronRight,
   Eye,
-  Settings
+  Settings,
+  X
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
 import { uploadProductImage } from '../lib/uploadProductImage';
+
+const MAX_PRODUCT_IMAGES = 5;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const BLOCKED_IMAGE_EXTENSIONS = new Set(['heic', 'heif']);
+
 interface SellerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
 }
@@ -39,20 +46,22 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'settings'>('overview');
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!imageFile) {
-      setPreviewUrl(null);
+    if (imageFiles.length === 0) {
+      setPreviewUrls([]);
       return;
     }
-    const url = URL.createObjectURL(imageFile);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [imageFile]);
+    const urls = imageFiles.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [imageFiles]);
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
@@ -65,7 +74,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
   const [discountPrice, setDiscountPrice] = useState<number | ''>('');
   const [stock, setStock] = useState<number>(10);
   const [condition, setCondition] = useState<'New' | 'Used'>('New');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [locationCity, setLocationCity] = useState(currentSeller?.locationCity || 'Kathmandu');
 
   if (!isAuthReady) {
@@ -126,8 +135,8 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setPrice(1000);
     setDiscountPrice('');
     setStock(10);
-    setImageUrl('');
-    setImageFile(null);
+    setImageUrls([]);
+    setImageFiles([]);
     setImageError(null);
     setShowProductModal(true);
   };
@@ -141,29 +150,101 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setPrice(prod.price);
     setDiscountPrice(prod.discountPrice || '');
     setStock(prod.stock);
-    setImageUrl(prod.images[0] || '');
-    setImageFile(null);
+    setImageUrls(prod.images.slice(0, MAX_PRODUCT_IMAGES));
+    setImageFiles([]);
     setImageError(null);
     setShowProductModal(true);
   };
+
+  const handleSelectImages = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImageError(null);
+    const selected = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (selected.length === 0) return;
+
+    const remainingSlots = MAX_PRODUCT_IMAGES - (imageUrls.length + imageFiles.length);
+    if (remainingSlots <= 0) {
+      setImageError(`You can upload up to ${MAX_PRODUCT_IMAGES} images per product.`);
+      return;
+    }
+
+    const validFiles: File[] = [];
+    let firstError: string | null = null;
+
+    for (const file of selected) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (BLOCKED_IMAGE_EXTENSIONS.has(ext) || file.type === 'image/heic' || file.type === 'image/heif') {
+        firstError ??=
+          'HEIC/HEIF photos are not supported in all browsers. Please switch iPhone Camera to "Most Compatible" (JPEG) or pick a JPG/PNG/WebP photo.';
+        continue;
+      }
+
+      const normalizedExt = ext === 'jpg' ? 'jpeg' : ext;
+      const mimeType = file.type || (normalizedExt ? `image/${normalizedExt}` : '');
+      if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
+        firstError ??= 'Please upload JPG, PNG, or WebP images only.';
+        continue;
+      }
+
+      if (file.size > MAX_IMAGE_BYTES) {
+        firstError ??= `"${file.name}" exceeds the 10 MB size limit.`;
+        continue;
+      }
+
+      validFiles.push(file);
+    }
+
+    if (validFiles.length > remainingSlots) {
+      firstError ??= `You can upload up to ${MAX_PRODUCT_IMAGES} images per product. Extra photos were skipped.`;
+    }
+
+    const filesToAdd = validFiles.slice(0, remainingSlots);
+    if (filesToAdd.length > 0) {
+      setImageFiles((prev) => [...prev, ...filesToAdd]);
+    }
+    if (firstError) {
+      setImageError(firstError);
+    }
+  };
+
+  const handleRemoveExistingImage = (index: number) => {
+    setImageError(null);
+    setImageUrls((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleRemoveNewImage = (index: number) => {
+    setImageError(null);
+    setImageFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const totalSelectedImages = imageUrls.length + imageFiles.length;
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !description || !price) return;
 
-    let finalImageUrl = imageUrl.trim();
+    if (imageUrls.length === 0 && imageFiles.length === 0) {
+      setImageError('Please upload at least one product photo.');
+      return;
+    }
+
+    let finalImageUrls = [...imageUrls];
     const ownerId = currentUser?.id ?? currentSeller?.userId ?? currentSeller?.id;
 
-    if (imageFile) {
+    if (imageFiles.length > 0) {
       if (!ownerId) {
-        setImageError('You must be signed in to upload a product photo.');
+        setImageError('You must be signed in to upload product photos.');
         return;
       }
 
       setUploadingImage(true);
       try {
-        finalImageUrl = await uploadProductImage(imageFile, ownerId);
-        setImageUrl(finalImageUrl);
+        const uploadedUrls = await Promise.all(
+          imageFiles.map((file) => uploadProductImage(file, ownerId))
+        );
+        finalImageUrls = [...imageUrls, ...uploadedUrls].slice(0, MAX_PRODUCT_IMAGES);
+        setImageUrls(finalImageUrls);
+        setImageFiles([]);
       } catch (err) {
         setImageError(err instanceof Error ? err.message : 'Image upload failed.');
         return;
@@ -171,6 +252,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         setUploadingImage(false);
       }
     }
+
     const cat = categories.find((c) => c.id === categoryId);
     try {
       if (editingProductId) {
@@ -184,7 +266,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           discountPrice: discountPrice ? Number(discountPrice) : undefined,
           stock,
           condition,
-          images: finalImageUrl ? [finalImageUrl] : [],
+          images: finalImageUrls,
           locationCity
         });
       } else {
@@ -203,7 +285,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           brand: brand || 'Generic',
           price,
           discountPrice: discountPrice ? Number(discountPrice) : undefined,
-          images: finalImageUrl ? [finalImageUrl] : [],
+          images: finalImageUrls,
           stock,
           condition,
           specifications: [{ key: 'Condition', value: condition }],
@@ -525,40 +607,88 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
               </div>
 
               <div>
-  <label className="block font-bold text-stone-700 mb-1">Product Photo *</label>
-  <input
-    type="file"
-    accept="image/jpeg,image/png,image/webp"
-    required={!imageUrl}
-    onChange={(e) => {
-      setImageError(null);
-      const file = e.target.files?.[0] ?? null;
-      if (!file) {
-        setImageFile(null);
-        return;
-      }
-      if (file.size > 10 * 1024 * 1024) {
-        setImageError('Please choose a photo under 10 MB.');
-        e.target.value = '';
-        return;
-      }
-      setImageFile(file);
-    }}
-    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
-  />
-  {previewUrl && (
-    <img
-      src={previewUrl}
-      alt="Selected product preview"
-      className="mt-2 h-32 w-32 rounded-lg object-cover border border-stone-200"
-    />
-  )}
-  {imageError && (
-    <p className="mt-1 text-sm text-red-600" role="alert">
-      {imageError}
-    </p>
-  )}
-</div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-bold text-stone-700">Product Photos *</label>
+                  <span className="text-[11px] font-medium text-stone-500">
+                    {totalSelectedImages}/{MAX_PRODUCT_IMAGES} images
+                  </span>
+                </div>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={uploadingImage || totalSelectedImages >= MAX_PRODUCT_IMAGES}
+                  onChange={handleSelectImages}
+                  className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden disabled:opacity-60"
+                />
+                <p className="mt-1 text-[11px] text-stone-400">
+                  JPG, PNG, or WebP up to 10 MB each (max {MAX_PRODUCT_IMAGES} photos).
+                </p>
+
+                {(imageUrls.length > 0 || previewUrls.length > 0) && (
+                  <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                    {imageUrls.map((url, idx) => (
+                      <div
+                        key={`existing-${url}-${idx}`}
+                        className="relative group aspect-square rounded-lg overflow-hidden border border-stone-200 bg-stone-100"
+                      >
+                        <img
+                          src={url}
+                          alt={`Product photo ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        {idx === 0 && (
+                          <span className="absolute bottom-1 left-1 bg-emerald-900/85 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                            Main
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExistingImage(idx)}
+                          disabled={uploadingImage}
+                          aria-label={`Remove image ${idx + 1}`}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/80 hover:bg-rose-600 text-white flex items-center justify-center shadow-sm transition-colors disabled:opacity-50"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+
+                    {previewUrls.map((url, idx) => (
+                      <div
+                        key={`new-${url}`}
+                        className="relative group aspect-square rounded-lg overflow-hidden border border-emerald-300 bg-stone-100"
+                      >
+                        <img
+                          src={url}
+                          alt={`Selected product preview ${imageUrls.length + idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        {imageUrls.length === 0 && idx === 0 && (
+                          <span className="absolute bottom-1 left-1 bg-emerald-900/85 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                            Main
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveNewImage(idx)}
+                          disabled={uploadingImage}
+                          aria-label={`Remove selected image ${imageUrls.length + idx + 1}`}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/80 hover:bg-rose-600 text-white flex items-center justify-center shadow-sm transition-colors disabled:opacity-50"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {imageError && (
+                  <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+                    {imageError}
+                  </p>
+                )}
+              </div>
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Detailed Description *</label>
