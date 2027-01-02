@@ -17,6 +17,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string>('Optimizing photo...');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -47,17 +48,28 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
     const previewUrl = URL.createObjectURL(file);
     if (localPreview) URL.revokeObjectURL(localPreview);
     setLocalPreview(previewUrl);
+    setUploadStatus('Optimizing photo...');
     setUploading(true);
 
     try {
-      const publicUrl = await uploadAvatarImage(file, currentUser.id);
+      let sizeSummary = '';
+      const publicUrl = await uploadAvatarImage(file, currentUser.id, (progress) => {
+        setUploadStatus(progress.message);
+        if (progress.result?.summary) {
+          sizeSummary = progress.result.summary;
+        }
+      });
       const res = await updateUserProfile({ avatarUrl: publicUrl });
       if (!res.success) {
         throw new Error(res.error || 'Unable to save profile photo.');
       }
       setLocalPreview(null);
       URL.revokeObjectURL(previewUrl);
-      setSuccessMsg('Profile photo updated.');
+      setSuccessMsg(
+        sizeSummary
+          ? `Profile photo updated (${sizeSummary}).`
+          : 'Profile photo updated.'
+      );
     } catch (err: any) {
       setLocalPreview(null);
       URL.revokeObjectURL(previewUrl);
@@ -110,7 +122,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
               onChange={handleFileChange}
               className="hidden"
               aria-label="Upload profile photo"
@@ -128,7 +140,7 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
               )}
               <span>
                 {uploading
-                  ? 'Uploading...'
+                  ? uploadStatus
                   : currentUser.avatarUrl
                   ? 'Change Photo'
                   : 'Upload Avatar'}
@@ -146,7 +158,9 @@ export const AvatarUploader: React.FC<AvatarUploaderProps> = ({
               </button>
             )}
           </div>
-          <p className="text-[11px] text-stone-500">JPEG, PNG, or WebP &bull; Max 5 MB</p>
+          <p className="text-[11px] text-stone-500">
+            JPEG, PNG, WebP, or HEIC &bull; Max 10 MB (auto-optimized to ~150 KB)
+          </p>
         </div>
       </div>
 

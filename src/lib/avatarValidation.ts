@@ -1,7 +1,13 @@
 export const AVATARS_BUCKET = 'avatars';
-export const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
-export const ALLOWED_AVATAR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const BLOCKED_EXTENSIONS = new Set(['heic', 'heif']);
+export const MAX_AVATAR_BYTES = 10 * 1024 * 1024; // 10 MB raw input limit (compressed <= ~150 KB before upload)
+export const MAX_UPLOADED_AVATAR_BYTES = 5 * 1024 * 1024; // Matches Supabase bucket file_size_limit
+export const ALLOWED_AVATAR_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
 
 export type AvatarValidationResult =
   | { ok: true; contentType: string; ext: string }
@@ -14,36 +20,32 @@ export function validateAvatarFile(file: {
 }): AvatarValidationResult {
   const rawExt = file.name.split('.').pop()?.toLowerCase() || '';
 
-  if (
-    BLOCKED_EXTENSIONS.has(rawExt) ||
-    file.type === 'image/heic' ||
-    file.type === 'image/heif'
-  ) {
-    return {
-      ok: false,
-      error:
-        'HEIC/HEIF photos are not supported in all browsers. Please upload a JPG, PNG, or WebP photo.',
-    };
-  }
-
   if (file.size <= 0) {
     return { ok: false, error: 'Selected file is empty.' };
   }
 
   if (file.size > MAX_AVATAR_BYTES) {
-    return { ok: false, error: 'Profile photo must be under 5 MB.' };
+    return { ok: false, error: 'Raw image must be under 10 MB.' };
   }
 
   const normalizedExt = rawExt === 'jpg' ? 'jpeg' : rawExt;
   const fallbackContentType = normalizedExt ? `image/${normalizedExt}` : '';
-  const contentType = file.type || fallbackContentType;
+  const contentType = (file.type || fallbackContentType).toLowerCase();
 
   if (!ALLOWED_AVATAR_TYPES.has(contentType)) {
-    return { ok: false, error: 'Please select a JPEG, PNG, or WebP image.' };
+    return { ok: false, error: 'Please select a JPEG, PNG, WebP, or HEIC/HEIF image.' };
   }
 
   const ext =
-    contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+    contentType === 'image/png'
+      ? 'png'
+      : contentType === 'image/webp'
+      ? 'webp'
+      : contentType === 'image/heic'
+      ? 'heic'
+      : contentType === 'image/heif'
+      ? 'heif'
+      : 'jpg';
   return { ok: true, contentType, ext };
 }
 

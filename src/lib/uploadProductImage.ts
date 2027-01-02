@@ -1,37 +1,56 @@
 import { requireSupabase } from './supabase';
+import {
+  compressImageFile,
+  CompressedImageResult,
+  MAX_RAW_IMAGE_BYTES,
+  PRODUCT_COMPRESSION_PRESET,
+  getFileExtension,
+  isSupportedInputImage,
+} from '../utils/imageCompression';
 
-const BLOCKED_EXTENSIONS = new Set(['heic', 'heif']);
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_BYTES = 10 * 1024 * 1024;
+export interface ProductUploadProgress {
+  stage: 'optimizing' | 'uploading' | 'done';
+  message: string;
+  result?: CompressedImageResult;
+}
 
-export async function uploadProductImage(file: File, userId: string): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || '';
-
-  if (BLOCKED_EXTENSIONS.has(ext) || file.type === 'image/heic' || file.type === 'image/heif') {
-    throw new Error(
-      'HEIC/HEIF photos are not supported in all browsers. Please switch iPhone Camera to "Most Compatible" (JPEG) or pick a JPG/PNG/WebP photo.'
-    );
+export async function uploadProductImage(
+  file: File,
+  userId: string,
+  onProgress?: (progress: ProductUploadProgress) => void
+): Promise<string> {
+  if (file.size <= 0) {
+    throw new Error('Selected photo is empty.');
   }
 
-  if (file.size > MAX_BYTES) {
+  if (file.size > MAX_RAW_IMAGE_BYTES) {
     throw new Error('Please choose a photo under 10 MB.');
   }
 
-  const normalizedExt = ext === 'jpg' ? 'jpeg' : ext;
-  const fallbackContentType = normalizedExt ? `image/${normalizedExt}` : 'image/jpeg';
-  const contentType = file.type || fallbackContentType;
-
-  if (!ALLOWED_TYPES.has(contentType)) {
-    throw new Error('Please upload a JPG, PNG, or WebP image.');
+  if (!isSupportedInputImage(file)) {
+    throw new Error('Please upload a JPG, PNG, WebP, or HEIC/HEIF image.');
   }
 
-  const safeExt = ext || (contentType.split('/')[1] ?? 'jpg');
+  onProgress?.({ stage: 'optimizing', message: 'Optimizing photo...' });
+  const compressed = await compressImageFile(file, PRODUCT_COMPRESSION_PRESET);
+  const uploadFile = compressed.file;
+
+  const contentType = uploadFile.type || 'image/jpeg';
+  const extFromMime =
+    contentType === 'image/webp' ? 'webp' : contentType === 'image/png' ? 'png' : 'jpg';
+  const safeExt = getFileExtension(uploadFile.name) || extFromMime;
   const filePath = `${userId}/${Date.now()}-${crypto.randomUUID()}.${safeExt}`;
+
+  onProgress?.({
+    stage: 'uploading',
+    message: `Uploading (${compressed.summary})...`,
+    result: compressed,
+  });
 
   const supabase = requireSupabase();
   const { error: uploadError } = await supabase.storage
     .from('product-images')
-    .upload(filePath, file, {
+    .upload(filePath, uploadFile, {
       cacheControl: '3600',
       contentType,
       upsert: false,
@@ -39,9 +58,12 @@ export async function uploadProductImage(file: File, userId: string): Promise<st
 
   if (uploadError) throw uploadError;
 
-  const { data } = supabase.storage
-    .from('product-images')
-    .getPublicUrl(filePath);
+  const { data } = supabase.storage.from('product-images').getPublicUrl(filePath);
+  onProgress?.({
+    stage: 'done',
+    message: `Optimized: ${compressed.summary}`,
+    result: compressed,
+  });
 
   return data.publicUrl;
 }

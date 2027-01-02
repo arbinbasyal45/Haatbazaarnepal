@@ -6,7 +6,7 @@ import {
   validateAvatarFile,
 } from './avatarValidation';
 
-test('validateAvatarFile accepts JPEG, PNG, and WebP within 5 MB', () => {
+test('validateAvatarFile accepts JPEG, PNG, WebP, and HEIC within 10 MB raw limit', () => {
   const jpg = validateAvatarFile({ name: 'photo.jpg', type: 'image/jpeg', size: 1024 * 500 });
   assert.equal(jpg.ok, true);
   if (jpg.ok) assert.equal(jpg.ext, 'jpg');
@@ -18,13 +18,13 @@ test('validateAvatarFile accepts JPEG, PNG, and WebP within 5 MB', () => {
   const webp = validateAvatarFile({ name: 'me.webp', type: 'image/webp', size: MAX_AVATAR_BYTES });
   assert.equal(webp.ok, true);
   if (webp.ok) assert.equal(webp.ext, 'webp');
+
+  const heic = validateAvatarFile({ name: 'iphone.heic', type: 'image/heic', size: 1024 * 1200 });
+  assert.equal(heic.ok, true);
+  if (heic.ok) assert.equal(heic.ext, 'heic');
 });
 
-test('validateAvatarFile rejects HEIC, unsupported MIME types, empty, and oversized files', () => {
-  assert.equal(
-    validateAvatarFile({ name: 'iphone.heic', type: 'image/heic', size: 1024 }).ok,
-    false
-  );
+test('validateAvatarFile rejects unsupported MIME types, empty, and > 10 MB raw files', () => {
   assert.equal(
     validateAvatarFile({ name: 'anim.gif', type: 'image/gif', size: 1024 }).ok,
     false

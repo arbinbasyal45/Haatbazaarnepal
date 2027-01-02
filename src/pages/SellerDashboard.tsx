@@ -29,8 +29,13 @@ import { AvatarUploader } from '../components/AvatarUploader';
 
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const BLOCKED_IMAGE_EXTENSIONS = new Set(['heic', 'heif']);
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
 
 interface SellerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -55,6 +60,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageStatus, setImageStatus] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -172,6 +178,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setStock(10);
     setImageUrls([]);
     setImageFiles([]);
+    setImageStatus(null);
     setImageError(null);
     setShowProductModal(true);
   };
@@ -187,6 +194,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setStock(prod.stock);
     setImageUrls(prod.images.slice(0, MAX_PRODUCT_IMAGES));
     setImageFiles([]);
+    setImageStatus(null);
     setImageError(null);
     setShowProductModal(true);
   };
@@ -208,16 +216,10 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
 
     for (const file of selected) {
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
-      if (BLOCKED_IMAGE_EXTENSIONS.has(ext) || file.type === 'image/heic' || file.type === 'image/heif') {
-        firstError ??=
-          'HEIC/HEIF photos are not supported in all browsers. Please switch iPhone Camera to "Most Compatible" (JPEG) or pick a JPG/PNG/WebP photo.';
-        continue;
-      }
-
       const normalizedExt = ext === 'jpg' ? 'jpeg' : ext;
-      const mimeType = file.type || (normalizedExt ? `image/${normalizedExt}` : '');
+      const mimeType = (file.type || (normalizedExt ? `image/${normalizedExt}` : '')).toLowerCase();
       if (!ALLOWED_IMAGE_TYPES.has(mimeType)) {
-        firstError ??= 'Please upload JPG, PNG, or WebP images only.';
+        firstError ??= 'Please upload JPG, PNG, WebP, or HEIC/HEIF images only.';
         continue;
       }
 
@@ -273,14 +275,36 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
       }
 
       setUploadingImage(true);
+      setImageStatus(
+        imageFiles.length > 1
+          ? `Optimizing ${imageFiles.length} photos...`
+          : 'Optimizing photo...'
+      );
       try {
+        const summaries: string[] = [];
         const uploadedUrls = await Promise.all(
-          imageFiles.map((file) => uploadProductImage(file, ownerId))
+          imageFiles.map((file) =>
+            uploadProductImage(file, ownerId, (progress) => {
+              if (progress.stage === 'optimizing') {
+                setImageStatus(progress.message);
+              } else if (progress.stage === 'uploading') {
+                setImageStatus(progress.message);
+              } else if (progress.stage === 'done' && progress.result?.summary) {
+                summaries.push(progress.result.summary);
+              }
+            })
+          )
         );
         finalImageUrls = [...imageUrls, ...uploadedUrls].slice(0, MAX_PRODUCT_IMAGES);
         setImageUrls(finalImageUrls);
         setImageFiles([]);
+        if (summaries.length > 0) {
+          setImageStatus(
+            `Optimized ${summaries.length} photo${summaries.length > 1 ? 's' : ''}: ${summaries.join(', ')}`
+          );
+        }
       } catch (err) {
+        setImageStatus(null);
         setImageError(err instanceof Error ? err.message : 'Image upload failed.');
         return;
       } finally {
@@ -882,15 +906,21 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                 </div>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
                   multiple
                   disabled={uploadingImage || totalSelectedImages >= MAX_PRODUCT_IMAGES}
                   onChange={handleSelectImages}
                   className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden disabled:opacity-60"
                 />
                 <p className="mt-1 text-[11px] text-stone-400">
-                  JPG, PNG, or WebP up to 10 MB each (max {MAX_PRODUCT_IMAGES} photos).
+                  JPG, PNG, WebP, or HEIC up to 10 MB each (max {MAX_PRODUCT_IMAGES} photos, auto-optimized to ~350 KB).
                 </p>
+
+                {imageStatus && !imageError && (
+                  <p className="mt-1 text-[11px] font-medium text-emerald-700" role="status">
+                    {imageStatus}
+                  </p>
+                )}
 
                 {(imageUrls.length > 0 || previewUrls.length > 0) && (
                   <div className="mt-3 grid grid-cols-3 sm:grid-cols-5 gap-2.5">
