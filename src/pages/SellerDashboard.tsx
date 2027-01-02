@@ -149,7 +149,7 @@ useEffect(() => {
     if (!title || !description || !price) return;
 
    let finalImageUrl = imageUrl.trim();
-const ownerId = currentUser?.id ?? currentSeller?.user_id ?? currentSeller?.id;
+const ownerId = currentSeller?.id;
 
 
 if (imageFile) {
