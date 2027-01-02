@@ -303,9 +303,9 @@ create table if not exists public.orders (
   coupon_code text,
   total_amount numeric(12, 2) not null check (total_amount >= 0),
   payment_method text not null check (payment_method in ('esewa', 'khalti', 'bank_transfer', 'cod')),
-  payment_status text not null default 'pending' check (payment_status in ('pending', 'processing', 'completed', 'failed', 'refunded')),
+  payment_status text not null default 'pending' check (payment_status in ('pending', 'processing', 'pending_verification', 'cod_pending', 'paid', 'completed', 'failed', 'refunded')),
   payment_details jsonb default '{}'::jsonb,
-  order_status text not null default 'pending' check (order_status in ('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'returned')),
+  order_status text not null default 'pending' check (order_status in ('pending', 'pending_confirmation', 'confirmed', 'processing', 'shipped', 'handed_to_courier', 'out_for_delivery', 'delivered', 'cancelled', 'returned')),
   status_history jsonb not null default '[]'::jsonb,
   seller_ids jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
@@ -511,8 +511,8 @@ drop policy if exists "Customers create own pending orders" on public.orders;
 create policy "Customers create own pending orders" on public.orders
   for insert with check (
     user_id = auth.uid()
-    and payment_status = 'pending'
-    and order_status = 'pending'
+    and payment_status in ('pending', 'pending_verification', 'cod_pending')
+    and order_status in ('pending', 'pending_confirmation')
   );
 drop policy if exists "Admins or involved sellers update order status" on public.orders;
 create policy "Admins or involved sellers update order status" on public.orders

@@ -144,8 +144,26 @@ export interface Coupon {
 }
 
 export type PaymentMethod = 'esewa' | 'khalti' | 'bank_transfer' | 'cod';
-export type PaymentStatus = 'pending' | 'processing' | 'paid' | 'completed' | 'failed' | 'refunded';
-export type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned';
+export type PaymentStatus =
+  | 'pending'
+  | 'processing'
+  | 'pending_verification'
+  | 'cod_pending'
+  | 'paid'
+  | 'completed'
+  | 'failed'
+  | 'refunded';
+export type OrderStatus =
+  | 'pending'
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'processing'
+  | 'shipped'
+  | 'handed_to_courier'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled'
+  | 'returned';
 
 export interface OrderItem {
   productId: string;
@@ -178,6 +196,13 @@ export interface Order {
     transactionId?: string;
     paidAt?: string;
     referenceCode?: string;
+    pidx?: string;
+    amount?: string;
+    screenshotNote?: string;
+    courierTrackingId?: string;
+    fulfillmentStatus?: string;
+    verifiedBy?: string;
+    pendingStatusNote?: string;
   };
   orderStatus: OrderStatus;
   statusHistory: {

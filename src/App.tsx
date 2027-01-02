@@ -22,11 +22,13 @@ import { TrackOrderPage } from './pages/TrackOrderPage';
 import { FaqPage } from './pages/FaqPage';
 import { PaymentSuccessPage } from './pages/PaymentSuccessPage';
 import { PaymentFailurePage } from './pages/PaymentFailurePage';
+import { KhaltiCallbackPage } from './pages/KhaltiCallbackPage';
 
 function getInitialViewFromPath(): string {
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/payment-success') return 'payment-success';
   if (path === '/payment-failed') return 'payment-failed';
+  if (path === '/khalti-callback') return 'khalti-callback';
   return 'home';
 }
 
@@ -41,7 +43,8 @@ function MarketplaceApp() {
     setViewParams(data);
     if (
       window.location.pathname === '/payment-success' ||
-      window.location.pathname === '/payment-failed'
+      window.location.pathname === '/payment-failed' ||
+      window.location.pathname === '/khalti-callback'
     ) {
       window.history.replaceState({}, '', '/');
     }
@@ -135,6 +138,10 @@ function MarketplaceApp() {
 
         {activeView === 'payment-failed' && (
           <PaymentFailurePage onNavigate={handleNavigate} />
+        )}
+
+        {activeView === 'khalti-callback' && (
+          <KhaltiCallbackPage onNavigate={handleNavigate} />
         )}
 
         {activeView === 'faq' && <FaqPage />}

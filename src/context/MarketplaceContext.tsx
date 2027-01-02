@@ -128,17 +128,36 @@ interface MarketplaceContextType {
     paymentMethod: PaymentMethod;
     customerNotes?: string;
     clearCartAfterCreate?: boolean;
+    paymentStatus?: PaymentStatus;
+    orderStatus?: OrderStatus;
+    paymentDetails?: Order['paymentDetails'];
   }) => Promise<Order>;
+  saveOrderPaymentDetails: (
+    orderId: string,
+    details: Record<string, any>
+  ) => Promise<Order | null>;
   confirmEsewaPayment: (data: {
     orderId: string;
     transactionUuid: string;
     transactionCode: string;
     totalAmount: string;
   }) => Promise<Order | null>;
+  confirmKhaltiPayment: (data: {
+    orderId: string;
+    pidx: string;
+    transactionId?: string | null;
+    totalAmountPaisa?: number;
+  }) => Promise<Order | null>;
+  verifyBankTransferPayment: (orderId: string) => Promise<Order | null>;
 
   // Orders
   orders: Order[];
-  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<void>;
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    note?: string,
+    courierTrackingId?: string
+  ) => Promise<void>;
   updatePaymentStatus: (
     orderId: string,
     status: PaymentStatus,
@@ -1112,11 +1131,17 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     paymentMethod,
     customerNotes,
     clearCartAfterCreate = true,
+    paymentStatus = 'pending',
+    orderStatus = 'pending',
+    paymentDetails,
   }: {
     shippingAddress: Address;
     paymentMethod: PaymentMethod;
     customerNotes?: string;
     clearCartAfterCreate?: boolean;
+    paymentStatus?: PaymentStatus;
+    orderStatus?: OrderStatus;
+    paymentDetails?: Order['paymentDetails'];
   }): Promise<Order> => {
     if (!currentUser) throw new Error('Please sign in before placing an order.');
     if (cart.length === 0) throw new Error('Cart is empty.');
@@ -1150,11 +1175,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       discount_amount: totals.discountTotal,
       total_amount: totals.grandTotal,
       payment_method: paymentMethod,
-      payment_status: 'pending',
-      order_status: 'pending',
+      payment_status: paymentStatus,
+      order_status: orderStatus,
       status_history: [
         {
-          status: 'pending',
+          status: orderStatus,
           timestamp: nowIso,
           note: orderNote,
         },
@@ -1162,15 +1187,51 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       seller_ids: sellerIds,
     };
 
+    if (paymentDetails && Object.keys(paymentDetails).length > 0) {
+      orderPayload.payment_details = paymentDetails;
+    }
+
     const REQUIRED_ORDER_COLUMNS = new Set(['user_id', 'items', 'total_amount', 'payment_method']);
     let row: Record<string, any> | null = null;
     let error: any = null;
 
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       const res = await sb.from('orders').insert(orderPayload).select('*').single();
       row = res.data;
       error = res.error;
       if (!error) break;
+
+      // Fall back gracefully if DB CHECK constraint does not yet include newer status labels
+      if (error.code === '23514') {
+        let adjusted = false;
+        if (
+          orderPayload.payment_status === 'pending_verification' ||
+          orderPayload.payment_status === 'cod_pending'
+        ) {
+          orderPayload.payment_details = {
+            ...(orderPayload.payment_details || {}),
+            pendingStatusNote: String(orderPayload.payment_status),
+          };
+          orderPayload.payment_status = 'pending';
+          adjusted = true;
+        }
+        if (orderPayload.order_status === 'pending_confirmation') {
+          orderPayload.payment_details = {
+            ...(orderPayload.payment_details || {}),
+            fulfillmentStatus: 'pending_confirmation',
+          };
+          orderPayload.order_status = 'pending';
+          orderPayload.status_history = [
+            {
+              status: 'pending',
+              timestamp: nowIso,
+              note: `${orderNote} [Stage: pending_confirmation]`,
+            },
+          ];
+          adjusted = true;
+        }
+        if (adjusted) continue;
+      }
 
       const missingCol = extractMissingColumnName(error, 'orders');
       if (missingCol && missingCol in orderPayload && !REQUIRED_ORDER_COLUMNS.has(missingCol)) {
@@ -1193,6 +1254,40 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     return created;
   };
+
+  const saveOrderPaymentDetails = useCallback(
+    async (orderId: string, details: Record<string, any>): Promise<Order | null> => {
+      const sb = requireSupabase();
+      const target = orders.find((o) => o.id === orderId);
+      const mergedDetails = { ...(target?.paymentDetails || {}), ...details };
+
+      const { data: row, error } = await sb
+        .from('orders')
+        .update({ payment_details: mergedDetails })
+        .eq('id', orderId)
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        // Ignore if legacy schema lacks payment_details column
+        if (extractMissingColumnName(error, 'orders') === 'payment_details') {
+          return target || null;
+        }
+        throw new Error(error.message || 'Unable to save payment reference on order.');
+      }
+
+      const updated = row ? mapOrderRow(row) : null;
+      if (updated) {
+        setOrders((prev) =>
+          prev.some((o) => o.id === updated.id)
+            ? prev.map((o) => (o.id === updated.id ? updated : o))
+            : [updated, ...prev]
+        );
+      }
+      return updated;
+    },
+    [orders]
+  );
 
   const confirmEsewaPayment = useCallback(
     async ({
@@ -1271,25 +1366,227 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [showToast, currentUser]
   );
 
-  const updateOrderStatus = async (orderId: string, status: OrderStatus, note?: string) => {
+  const confirmKhaltiPayment = useCallback(
+    async ({
+      orderId,
+      pidx,
+      transactionId,
+      totalAmountPaisa,
+    }: {
+      orderId: string;
+      pidx: string;
+      transactionId?: string | null;
+      totalAmountPaisa?: number;
+    }): Promise<Order | null> => {
+      const sb = requireSupabase();
+      const nowIso = new Date().toISOString();
+      const amountNpr =
+        typeof totalAmountPaisa === 'number' && Number.isFinite(totalAmountPaisa)
+          ? (totalAmountPaisa / 100).toFixed(2)
+          : undefined;
+
+      const updatePayload: Record<string, any> = {
+        payment_status: 'paid',
+        order_status: 'confirmed',
+        payment_details: {
+          gateway: 'khalti',
+          pidx,
+          transactionId: transactionId || pidx,
+          referenceCode: transactionId || pidx,
+          paidAt: nowIso,
+          ...(amountNpr ? { amount: amountNpr } : {}),
+        },
+      };
+
+      let row: Record<string, any> | null = null;
+      let error: any = null;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await sb
+          .from('orders')
+          .update(updatePayload)
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+
+        row = res.data;
+        error = res.error;
+        if (!error) break;
+
+        if (error.code === '23514' && updatePayload.payment_status === 'paid') {
+          updatePayload.payment_status = 'completed';
+          continue;
+        }
+
+        const missingCol = extractMissingColumnName(error, 'orders');
+        if (missingCol && missingCol !== 'payment_status' && missingCol in updatePayload) {
+          delete updatePayload[missingCol];
+          continue;
+        }
+        break;
+      }
+
+      if (error) {
+        throw new Error(error.message || 'Unable to confirm Khalti payment.');
+      }
+
+      const updatedOrder = row ? mapOrderRow(row) : null;
+      if (updatedOrder) {
+        setOrders((prev) =>
+          prev.some((o) => o.id === updatedOrder.id)
+            ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+            : [updatedOrder, ...prev]
+        );
+      }
+
+      await clearCart();
+      setActiveCoupon(null);
+      showToast('Khalti payment verified and order confirmed.');
+      return updatedOrder;
+    },
+    [showToast, currentUser]
+  );
+
+  const verifyBankTransferPayment = useCallback(
+    async (orderId: string): Promise<Order | null> => {
+      const sb = requireSupabase();
+      const target = orders.find((o) => o.id === orderId);
+      const nowIso = new Date().toISOString();
+      const history = [
+        ...(target?.statusHistory || []),
+        {
+          status: 'confirmed' as OrderStatus,
+          timestamp: nowIso,
+          note: 'Bank transfer payment manually verified by admin.',
+        },
+      ];
+
+      const updatePayload: Record<string, any> = {
+        payment_status: 'paid',
+        order_status: 'confirmed',
+        status_history: history,
+        payment_details: {
+          ...(target?.paymentDetails || { gateway: 'bank_transfer' }),
+          gateway: 'bank_transfer',
+          paidAt: nowIso,
+          verifiedBy: currentUser?.email || currentUser?.fullName || 'admin',
+        },
+      };
+
+      let row: Record<string, any> | null = null;
+      let error: any = null;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await sb
+          .from('orders')
+          .update(updatePayload)
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+
+        row = res.data;
+        error = res.error;
+        if (!error) break;
+
+        if (error.code === '23514' && updatePayload.payment_status === 'paid') {
+          updatePayload.payment_status = 'completed';
+          continue;
+        }
+
+        const missingCol = extractMissingColumnName(error, 'orders');
+        if (missingCol && missingCol !== 'payment_status' && missingCol in updatePayload) {
+          delete updatePayload[missingCol];
+          continue;
+        }
+        break;
+      }
+
+      if (error) {
+        showToast(error.message || 'Unable to verify bank transfer payment.');
+        return null;
+      }
+
+      const updatedOrder = row ? mapOrderRow(row) : null;
+      if (updatedOrder) {
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? updatedOrder : o)));
+      }
+      showToast('Bank transfer marked as paid and order confirmed.');
+      return updatedOrder;
+    },
+    [orders, currentUser, showToast]
+  );
+
+  const updateOrderStatus = async (
+    orderId: string,
+    status: OrderStatus,
+    note?: string,
+    courierTrackingId?: string
+  ) => {
     const sb = requireSupabase();
     const target = orders.find((o) => o.id === orderId);
+    const trimmedTracking = courierTrackingId?.trim();
+    const trackingSuffix = trimmedTracking ? ` (Tracking ID: ${trimmedTracking})` : '';
+    const historyNote = `${note || `Order updated to ${status}`}${trackingSuffix}`;
     const history = [
       ...(target?.statusHistory || []),
-      { status, timestamp: new Date().toISOString(), note: note || `Order updated to ${status}` },
+      { status, timestamp: new Date().toISOString(), note: historyNote },
     ];
-    const { data: row, error } = await sb
-      .from('orders')
-      .update({ order_status: status, status_history: history })
-      .eq('id', orderId)
-      .select('*')
-      .single();
+
+    const mergedDetails: Record<string, any> = {
+      ...(target?.paymentDetails || { gateway: target?.paymentMethod || 'cod' }),
+      fulfillmentStatus: status,
+      ...(trimmedTracking ? { courierTrackingId: trimmedTracking } : {}),
+    };
+
+    const updatePayload: Record<string, any> = {
+      order_status: status,
+      status_history: history,
+      payment_details: mergedDetails,
+    };
+
+    let row: Record<string, any> | null = null;
+    let error: any = null;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const res = await sb
+        .from('orders')
+        .update(updatePayload)
+        .eq('id', orderId)
+        .select('*')
+        .single();
+
+      row = res.data;
+      error = res.error;
+      if (!error) break;
+
+      if (error.code === '23514') {
+        if (
+          updatePayload.order_status === 'handed_to_courier' ||
+          updatePayload.order_status === 'out_for_delivery'
+        ) {
+          updatePayload.order_status = 'shipped';
+          continue;
+        }
+        if (updatePayload.order_status === 'pending_confirmation') {
+          updatePayload.order_status = 'pending';
+          continue;
+        }
+      }
+
+      const missingCol = extractMissingColumnName(error, 'orders');
+      if (missingCol && missingCol !== 'order_status' && missingCol in updatePayload) {
+        delete updatePayload[missingCol];
+        continue;
+      }
+      break;
+    }
+
     if (error || !row) {
       showToast(error?.message || 'Unable to update order status.');
       return;
     }
     setOrders((prev) => prev.map((o) => (o.id === orderId ? mapOrderRow(row) : o)));
-    showToast(`Order status updated to "${status.toUpperCase()}".`);
+    showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}".`);
   };
 
   const updatePaymentStatus = async (
@@ -1474,7 +1771,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         discountTotal: totals.discountTotal,
         cartGrandTotal: totals.grandTotal,
         createOrder,
+        saveOrderPaymentDetails,
         confirmEsewaPayment,
+        confirmKhaltiPayment,
+        verifyBankTransferPayment,
         orders,
         updateOrderStatus,
         updatePaymentStatus,

@@ -24,6 +24,13 @@ import {
   savePendingEsewaSession,
   submitEsewaForm,
 } from '../lib/esewa';
+import {
+  buildKhaltiInitiatePayload,
+  getKhaltiConfig,
+  initiateKhaltiPayment,
+  savePendingKhaltiSession,
+} from '../lib/khalti';
+import { resolveBankAccountDetails } from '../config/payments';
 
 interface CartCheckoutProps {
   onNavigate: (view: string, data?: any) => void;
@@ -52,6 +59,7 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
     currentUser,
     saveAddress,
     createOrder,
+    saveOrderPaymentDetails,
     settings,
     showToast
   } = useMarketplace();
@@ -77,9 +85,15 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
 
   // Payment method selection
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('esewa');
+  const [bankReference, setBankReference] = useState('');
+  const [bankScreenshotNote, setBankScreenshotNote] = useState('');
+  const [bankReferenceError, setBankReferenceError] = useState<string | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [createdOrderNumber, setCreatedOrderNumber] = useState<string>('');
   const [createdOrderTotal, setCreatedOrderTotal] = useState<number>(0);
+  const [createdDepositRef, setCreatedDepositRef] = useState<string>('');
+
+  const bankDetails = resolveBankAccountDetails(settings.bankAccountDetails);
 
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,18 +140,66 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
       await saveAddress(shippingAddress);
     }
 
+    // Validate required Bank Transfer deposit reference before creating order
+    if (paymentMethod === 'bank_transfer' && !bankReference.trim()) {
+      setBankReferenceError('Please enter your Transaction Reference / Deposit ID.');
+      showToast('Transaction Reference / Deposit ID is required for Bank Transfer.');
+      return;
+    }
+    setBankReferenceError(null);
+
     setIsProcessingPayment(true);
     setStep('payment_process');
 
     try {
       const isEsewa = paymentMethod === 'esewa';
+      const isKhalti = paymentMethod === 'khalti';
+      const isBankTransfer = paymentMethod === 'bank_transfer';
+      const isCod = paymentMethod === 'cod';
+      const isWalletRedirect = isEsewa || isKhalti;
 
-      // Create order in database (keep cart intact until eSewa verifies payment on /payment-success)
+      const trimmedRef = bankReference.trim();
+      const trimmedNote = bankScreenshotNote.trim();
+
+      const combinedNotes = isBankTransfer
+        ? [
+            notes.trim(),
+            `Bank Ref: ${trimmedRef}`,
+            trimmedNote ? `Receipt Note: ${trimmedNote}` : '',
+          ]
+            .filter(Boolean)
+            .join(' | ')
+        : notes.trim();
+
+      const initialPaymentStatus = isBankTransfer
+        ? 'pending_verification'
+        : isCod
+        ? 'cod_pending'
+        : 'pending';
+
+      const initialOrderStatus = isCod ? 'pending_confirmation' : 'pending';
+
+      const initialPaymentDetails = isBankTransfer
+        ? {
+            gateway: 'bank_transfer',
+            referenceCode: trimmedRef,
+            ...(trimmedNote ? { screenshotNote: trimmedNote } : {}),
+          }
+        : isCod
+        ? { gateway: 'cod' }
+        : isKhalti
+        ? { gateway: 'khalti' }
+        : { gateway: 'esewa' };
+
+      // Create order in database (keep cart intact until eSewa/Khalti verifies payment on callback)
       const order = await createOrder({
         shippingAddress,
         paymentMethod,
-        customerNotes: notes,
-        clearCartAfterCreate: !isEsewa,
+        customerNotes: combinedNotes || undefined,
+        clearCartAfterCreate: !isWalletRedirect,
+        paymentStatus: initialPaymentStatus,
+        orderStatus: initialOrderStatus,
+        paymentDetails: initialPaymentDetails,
       });
 
       if (isEsewa) {
@@ -168,8 +230,44 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
         return;
       }
 
+      if (isKhalti) {
+        const config = getKhaltiConfig();
+        const origin = window.location.origin;
+        const payload = buildKhaltiInitiatePayload({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          totalAmountNpr: order.totalAmount,
+          returnUrl: `${origin}/khalti-callback`,
+          websiteUrl: origin,
+          customer: {
+            name: shippingAddress.fullName || currentUser.fullName,
+            email: currentUser.email,
+            phone: shippingAddress.phone || currentUser.phone,
+          },
+        });
+
+        const initiated = await initiateKhaltiPayment(payload, config);
+
+        await saveOrderPaymentDetails(order.id, {
+          gateway: 'khalti',
+          pidx: initiated.pidx,
+          amount: String(order.totalAmount),
+        });
+
+        savePendingKhaltiSession({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          pidx: initiated.pidx,
+          totalAmount: order.totalAmount,
+        });
+
+        window.location.href = initiated.payment_url;
+        return;
+      }
+
       setCreatedOrderNumber(order.orderNumber);
       setCreatedOrderTotal(order.totalAmount);
+      setCreatedDepositRef(isBankTransfer ? trimmedRef : '');
       setIsProcessingPayment(false);
       setStep('success');
     } catch (e: any) {
@@ -181,6 +279,9 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
 
   // SUCCESS STEP VIEW
   if (step === 'success') {
+    const isBankTransfer = paymentMethod === 'bank_transfer';
+    const isCod = paymentMethod === 'cod';
+
     return (
       <div className="container mx-auto px-4 py-12 max-w-2xl">
         <div className="bg-white rounded-3xl border border-stone-200 p-8 text-center space-y-6 shadow-lg">
@@ -190,31 +291,55 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
 
           <div>
             <span className="text-xs font-black uppercase tracking-wider text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full">
-              ORDER CONFIRMED &bull; PAYMENT SUCCESS
+              {isBankTransfer
+                ? 'ORDER PLACED • PENDING PAYMENT VERIFICATION'
+                : isCod
+                ? 'ORDER PLACED • CASH ON DELIVERY'
+                : 'ORDER CONFIRMED'}
             </span>
             <h2 className="text-2xl sm:text-3xl font-black font-serif text-stone-900 mt-2">
-              Dhanyabad! Your order is placed.
+              {isBankTransfer
+                ? 'Order Placed — Pending Payment Verification'
+                : isCod
+                ? 'Order Placed — Confirmation Call Soon'
+                : 'Dhanyabad! Your order is placed.'}
             </h2>
             <p className="text-xs text-stone-500 mt-1">
               Order Reference:{' '}
               <span className="font-mono font-bold text-stone-900">{createdOrderNumber}</span>
             </p>
+            {isCod && (
+              <p className="text-xs text-stone-600 mt-3 max-w-md mx-auto leading-relaxed bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+                Our HaatBazaar team will <strong>call or WhatsApp</strong> you shortly on your delivery phone number to confirm your order before dispatch. Please keep cash ready upon delivery.
+              </p>
+            )}
+            {isBankTransfer && (
+              <p className="text-xs text-stone-600 mt-3 max-w-md mx-auto leading-relaxed bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
+                We have received your deposit reference and our admin team will verify your transfer shortly before confirming dispatch.
+              </p>
+            )}
           </div>
 
           {/* Receipt Card */}
           <div className="bg-stone-50 rounded-2xl p-5 border border-stone-200 text-left text-xs space-y-3">
             <div className="flex justify-between items-center border-b border-stone-200 pb-2">
-              <span className="font-bold text-stone-700">Payment Gateway</span>
+              <span className="font-bold text-stone-700">Payment Method</span>
               <span className="font-bold text-emerald-800 uppercase">
-                {paymentMethod === 'esewa'
-                  ? 'eSewa Nepal'
+                {isBankTransfer
+                  ? `Bank Transfer (${bankDetails.bankName})`
+                  : isCod
+                  ? 'Cash on Delivery (COD)'
                   : paymentMethod === 'khalti'
-                  ? 'Khalti Digital Wallet'
-                  : paymentMethod === 'bank_transfer'
-                  ? 'Nabil Bank Direct'
-                  : 'Cash on Delivery (COD)'}
+                  ? 'Khalti Wallet'
+                  : 'eSewa Nepal'}
               </span>
             </div>
+            {isBankTransfer && createdDepositRef && (
+              <div className="flex justify-between items-center border-b border-stone-200 pb-2">
+                <span className="text-stone-500">Deposit / Reference ID</span>
+                <span className="font-mono font-bold text-stone-900">{createdDepositRef}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center">
               <span className="text-stone-500">Order Total</span>
               <span className="font-mono font-black text-stone-900 text-sm">
@@ -222,9 +347,13 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-stone-500">Order Status</span>
+              <span className="text-stone-500">Payment Status</span>
               <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded text-[10px]">
-                PENDING PAYMENT VERIFICATION
+                {isBankTransfer
+                  ? 'PENDING VERIFICATION'
+                  : isCod
+                  ? 'COD PENDING'
+                  : 'PENDING'}
               </span>
             </div>
           </div>
@@ -635,21 +764,80 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                   </div>
                 </div>
 
-                {/* Bank details note if selected */}
+                {/* Bank details & required deposit reference input if selected */}
                 {paymentMethod === 'bank_transfer' && (
-                  <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-1">
-                    <div className="font-bold text-stone-800">
-                      Bank Name: {settings.bankAccountDetails.bankName}
+                  <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-3">
+                    <div className="space-y-1">
+                      <div className="font-black text-stone-900 uppercase tracking-wide text-[11px]">
+                        HaatBazaar Bank Account Details
+                      </div>
+                      <div className="font-bold text-stone-800">
+                        Bank Name: {bankDetails.bankName}
+                      </div>
+                      <div className="text-stone-700">
+                        Account Name: {bankDetails.accountName}
+                      </div>
+                      <div className="font-mono font-bold text-emerald-900">
+                        A/C No: {bankDetails.accountNumber}
+                      </div>
+                      <div className="text-stone-600">
+                        Branch: {bankDetails.branch}
+                      </div>
                     </div>
-                    <div className="text-stone-600">
-                      Account Name: {settings.bankAccountDetails.accountName}
+
+                    <div className="border-t border-stone-200 pt-3 space-y-3">
+                      <div>
+                        <label
+                          htmlFor="bank-reference-input"
+                          className="font-bold text-stone-800 block mb-1"
+                        >
+                          Transaction Reference / Deposit ID *
+                        </label>
+                        <input
+                          id="bank-reference-input"
+                          type="text"
+                          required
+                          value={bankReference}
+                          onChange={(e) => {
+                            setBankReference(e.target.value);
+                            if (bankReferenceError) setBankReferenceError(null);
+                          }}
+                          placeholder="e.g. TXN-2027-987654 or bank voucher number"
+                          className={`w-full p-2.5 bg-white border rounded-lg outline-hidden font-mono ${
+                            bankReferenceError ? 'border-rose-500 ring-1 ring-rose-500/30' : 'border-stone-300'
+                          }`}
+                        />
+                        {bankReferenceError && (
+                          <p className="text-[11px] font-semibold text-rose-600 mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>{bankReferenceError}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="bank-screenshot-note"
+                          className="font-bold text-stone-700 block mb-1"
+                        >
+                          Screenshot / Transfer Note (Optional)
+                        </label>
+                        <input
+                          id="bank-screenshot-note"
+                          type="text"
+                          value={bankScreenshotNote}
+                          onChange={(e) => setBankScreenshotNote(e.target.value)}
+                          placeholder="e.g. Sent screenshot on WhatsApp / Paid via ConnectIPS"
+                          className="w-full p-2.5 bg-white border border-stone-300 rounded-lg outline-hidden"
+                        />
+                      </div>
                     </div>
-                    <div className="font-mono font-bold text-emerald-900">
-                      A/C No: {settings.bankAccountDetails.accountNumber}
-                    </div>
-                    <div className="text-stone-500">
-                      Branch: {settings.bankAccountDetails.branch}
-                    </div>
+                  </div>
+                )}
+
+                {paymentMethod === 'cod' && (
+                  <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-950">
+                    Pay in cash when your parcel arrives. After you place the order, our team will call or WhatsApp you to confirm before dispatch.
                   </div>
                 )}
               </div>
@@ -768,7 +956,11 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                   <span>
                     {paymentMethod === 'esewa'
                       ? `Pay via eSewa (Rs. ${cartGrandTotal.toLocaleString('en-IN')})`
-                      : `Pay Rs. ${cartGrandTotal.toLocaleString('en-IN')} via ${paymentMethod.toUpperCase()}`}
+                      : paymentMethod === 'khalti'
+                      ? `Pay via Khalti (Rs. ${cartGrandTotal.toLocaleString('en-IN')})`
+                      : paymentMethod === 'bank_transfer'
+                      ? `Submit Order (Rs. ${cartGrandTotal.toLocaleString('en-IN')})`
+                      : `Place COD Order (Rs. ${cartGrandTotal.toLocaleString('en-IN')})`}
                   </span>
                 </button>
                 <button

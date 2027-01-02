@@ -18,7 +18,14 @@ import {
   AlertOctagon
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { ProductCategory, PromotionalBanner, Coupon } from '../types';
+import { ProductCategory, PromotionalBanner, Coupon, OrderStatus } from '../types';
+import {
+  COURIER_PARTNERS_HINT,
+  FULFILLMENT_STATUS_OPTIONS,
+  formatOrderStatusLabel,
+  formatPaymentStatusLabel,
+  isPaidStatus,
+} from '../config/payments';
 
 interface AdminDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -39,6 +46,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     approveSeller,
     suspendUser,
     approveProduct,
+    updateOrderStatus,
+    verifyBankTransferPayment,
     addCategory,
     deleteCategory,
     addBanner,
@@ -48,8 +57,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<
-    'metrics' | 'sellers' | 'products' | 'categories' | 'coupons' | 'banners' | 'settings' | 'users'
+    'metrics' | 'orders' | 'sellers' | 'products' | 'categories' | 'coupons' | 'banners' | 'settings' | 'users'
   >('metrics');
+
+  const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
+  const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(null);
 
   // Category modal
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -200,6 +212,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         {(
           [
             ['metrics', 'System Overview'],
+            ['orders', `Orders (${orders.length})`],
             ['sellers', `Sellers (${sellers.length})`],
             ['products', `Products (${products.length})`],
             ['categories', `Categories (${categories.length})`],
@@ -220,6 +233,175 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           </button>
         ))}
       </div>
+
+      {/* ORDERS MANAGEMENT */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-stone-900">Marketplace Orders &amp; Payment Verification</h3>
+            <span className="text-[11px] text-stone-500">
+              Courier tracking ({COURIER_PARTNERS_HINT})
+            </span>
+          </div>
+
+          {orders.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-stone-400">
+              No marketplace orders yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {orders.map((ord) => {
+                const isPaid = isPaidStatus(ord.paymentStatus);
+                const needsBankVerification = ord.paymentMethod === 'bank_transfer' && !isPaid;
+                const currentStatus =
+                  (ord.paymentDetails?.fulfillmentStatus as OrderStatus | undefined) ||
+                  ord.orderStatus;
+                const trackingValue =
+                  trackingDrafts[ord.id] ?? ord.paymentDetails?.courierTrackingId ?? '';
+
+                return (
+                  <div
+                    key={ord.id}
+                    className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-black text-stone-900">
+                            #{ord.orderNumber}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-bold uppercase text-[10px]">
+                            {ord.paymentMethod.replace(/_/g, ' ')}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                              isPaid
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {formatPaymentStatusLabel(
+                              ord.paymentDetails?.pendingStatusNote && ord.paymentStatus === 'pending'
+                                ? ord.paymentDetails.pendingStatusNote
+                                : ord.paymentStatus
+                            )}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-900 font-bold uppercase text-[10px]">
+                            {formatOrderStatusLabel(currentStatus)}
+                          </span>
+                        </div>
+                        <div className="text-stone-500">
+                          {ord.customerName} ({ord.customerPhone}) &bull;{' '}
+                          <span className="font-mono font-bold text-stone-900">
+                            Rs. {ord.totalAmount.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="text-stone-500">
+                          {ord.shippingAddress.street}, {ord.shippingAddress.city},{' '}
+                          {ord.shippingAddress.province}
+                        </div>
+                      </div>
+
+                      {needsBankVerification && (
+                        <button
+                          type="button"
+                          disabled={verifyingOrderId === ord.id}
+                          onClick={async () => {
+                            setVerifyingOrderId(ord.id);
+                            await verifyBankTransferPayment(ord.id);
+                            setVerifyingOrderId(null);
+                          }}
+                          className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>
+                            {verifyingOrderId === ord.id ? 'Verifying...' : 'Verify Payment'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {(ord.paymentDetails?.referenceCode ||
+                      ord.paymentDetails?.pidx ||
+                      ord.paymentDetails?.screenshotNote) && (
+                      <div className="bg-stone-50 rounded-lg p-2.5 border border-stone-200 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-stone-700">
+                        {ord.paymentDetails.referenceCode && (
+                          <div>
+                            <span className="font-bold">Ref / Deposit ID:</span>{' '}
+                            <span className="font-mono">{ord.paymentDetails.referenceCode}</span>
+                          </div>
+                        )}
+                        {ord.paymentDetails.pidx && (
+                          <div>
+                            <span className="font-bold">Khalti pidx:</span>{' '}
+                            <span className="font-mono">{ord.paymentDetails.pidx}</span>
+                          </div>
+                        )}
+                        {ord.paymentDetails.screenshotNote && (
+                          <div>
+                            <span className="font-bold">Transfer Note:</span>{' '}
+                            <span>{ord.paymentDetails.screenshotNote}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-stone-500 font-semibold">Fulfillment Status:</label>
+                      <select
+                        value={
+                          FULFILLMENT_STATUS_OPTIONS.some((o) => o.value === currentStatus)
+                            ? currentStatus
+                            : 'pending_confirmation'
+                        }
+                        onChange={(e) =>
+                          updateOrderStatus(
+                            ord.id,
+                            e.target.value as OrderStatus,
+                            `Admin marked as ${e.target.value}`,
+                            trackingValue
+                          )
+                        }
+                        className="bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-800"
+                      >
+                        {FULFILLMENT_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="text"
+                        value={trackingValue}
+                        onChange={(e) =>
+                          setTrackingDrafts((prev) => ({ ...prev, [ord.id]: e.target.value }))
+                        }
+                        placeholder="Courier Tracking ID (optional)"
+                        className="flex-1 min-w-[200px] bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-mono outline-hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOrderStatus(
+                            ord.id,
+                            currentStatus,
+                            'Courier tracking updated by admin',
+                            trackingValue
+                          )
+                        }
+                        className="bg-purple-900 hover:bg-purple-950 text-white font-bold px-3 py-1.5 rounded-lg text-xs"
+                      >
+                        Save Tracking
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* SELLERS MANAGEMENT */}
       {activeTab === 'sellers' && (

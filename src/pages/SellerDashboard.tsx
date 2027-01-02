@@ -484,7 +484,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
       {/* ORDERS TAB */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <h3 className="text-sm font-bold text-stone-900">Customer Fulfillment Orders</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-stone-900">Customer Fulfillment Orders</h3>
+            <span className="text-[11px] text-stone-500">
+              Sync tracking from Nepal Can Move / Upaya / Pick &amp; Drop
+            </span>
+          </div>
 
           <div className="space-y-3">
             {myOrders.length === 0 ? (
@@ -492,36 +497,101 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                 No customer orders received yet.
               </div>
             ) : (
-              myOrders.map((ord) => (
-                <div key={ord.id} className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between text-xs border-b border-stone-100 pb-2">
-                    <div>
-                      <span className="font-mono font-bold text-stone-900">#{ord.orderNumber}</span>
-                      <span className="text-stone-400 ml-2">Customer: {ord.customerName} ({ord.customerPhone})</span>
+              myOrders.map((ord) => {
+                const currentStatus =
+                  (ord.paymentDetails?.fulfillmentStatus as OrderStatus | undefined) ||
+                  ord.orderStatus;
+                const trackingInputId = `seller-tracking-${ord.id}`;
+
+                return (
+                  <div key={ord.id} className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-stone-100 pb-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-stone-900">#{ord.orderNumber}</span>
+                        <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-bold uppercase text-[10px]">
+                          {ord.paymentMethod.replace(/_/g, ' ')}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 font-bold uppercase text-[10px]">
+                          {ord.paymentStatus.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-stone-400">
+                          Customer: {ord.customerName} ({ord.customerPhone})
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-stone-500">Status:</span>
+                        <select
+                          value={
+                            [
+                              'pending_confirmation',
+                              'confirmed',
+                              'handed_to_courier',
+                              'out_for_delivery',
+                              'delivered',
+                              'cancelled',
+                            ].includes(currentStatus)
+                              ? currentStatus
+                              : 'pending_confirmation'
+                          }
+                          onChange={(e) => {
+                            const trackingEl = document.getElementById(
+                              trackingInputId
+                            ) as HTMLInputElement | null;
+                            updateOrderStatus(
+                              ord.id,
+                              e.target.value as OrderStatus,
+                              `Seller marked as ${e.target.value}`,
+                              trackingEl?.value || ord.paymentDetails?.courierTrackingId
+                            );
+                          }}
+                          className="bg-stone-50 border border-stone-300 rounded px-2 py-1 text-xs font-bold text-stone-800"
+                        >
+                          <option value="pending_confirmation">Pending Confirmation</option>
+                          <option value="confirmed">Confirmed</option>
+                          <option value="handed_to_courier">Handed to Courier</option>
+                          <option value="out_for_delivery">Out for Delivery</option>
+                          <option value="delivered">Delivered</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-stone-500">Update Status:</span>
-                      <select
-                        value={ord.orderStatus}
-                        onChange={(e) => updateOrderStatus(ord.id, e.target.value as OrderStatus, `Seller marked as ${e.target.value}`)}
-                        className="bg-stone-50 border border-stone-300 rounded px-2 py-1 text-xs font-bold text-stone-800"
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="confirmed">Confirmed</option>
-                        <option value="processing">Processing / Packing</option>
-                        <option value="shipped">Shipped / In Transit</option>
-                        <option value="delivered">Delivered</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                      <div>
+                        <span className="font-bold">Shipping to:</span> {ord.shippingAddress.street}, {ord.shippingAddress.city}, {ord.shippingAddress.province}
+                      </div>
+
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <input
+                          id={trackingInputId}
+                          type="text"
+                          defaultValue={ord.paymentDetails?.courierTrackingId || ''}
+                          placeholder="Courier Tracking ID (optional)"
+                          className="flex-1 sm:w-56 bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-1 text-xs font-mono outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trackingEl = document.getElementById(
+                              trackingInputId
+                            ) as HTMLInputElement | null;
+                            updateOrderStatus(
+                              ord.id,
+                              currentStatus,
+                              'Courier tracking updated by seller',
+                              trackingEl?.value || ''
+                            );
+                          }}
+                          className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold px-3 py-1 rounded-lg text-xs"
+                        >
+                          Save
+                        </button>
+                      </div>
                     </div>
                   </div>
-
-                  <div className="text-xs text-stone-600">
-                    <span className="font-bold">Shipping to:</span> {ord.shippingAddress.street}, {ord.shippingAddress.city}, {ord.shippingAddress.province}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
