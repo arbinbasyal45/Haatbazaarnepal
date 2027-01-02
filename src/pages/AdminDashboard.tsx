@@ -30,6 +30,8 @@ import {
   getOrderSellerSubOrders,
   groupUnpaidDeliveredSubOrdersBySeller,
 } from '../utils/commission';
+import { UserAvatar } from '../components/UserAvatar';
+import { AvatarUploader } from '../components/AvatarUploader';
 
 interface AdminDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -160,9 +162,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       {/* Admin Title Header */}
       <div className="bg-gradient-to-r from-purple-950 to-indigo-950 rounded-2xl p-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-lg">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-purple-800 text-purple-200 flex items-center justify-center font-bold">
-            <Shield className="w-6 h-6" />
-          </div>
+          <UserAvatar
+            src={currentUser.avatarUrl}
+            name={currentUser.fullName}
+            email={currentUser.email}
+            sizeClass="w-12 h-12"
+            textClass="text-base"
+            bgClass="bg-purple-800 text-purple-100"
+            ringClass="ring-2 ring-amber-400/60"
+          />
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] bg-amber-400 text-stone-900 font-black px-2 py-0.5 rounded uppercase">
@@ -922,11 +930,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
 
       {/* PLATFORM SETTINGS & PAYMENTS CONFIG */}
       {activeTab === 'settings' && (
-        <div className="bg-white rounded-2xl border border-stone-200 p-6 max-w-2xl space-y-4 shadow-xs">
-          <h3 className="text-base font-bold text-stone-900">
-            Payment Gateways &amp; Platform Settings
-          </h3>
-          <div className="space-y-3 text-xs">
+        <div className="space-y-6 max-w-2xl">
+          <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+            <AvatarUploader
+              label="Admin Profile Photo"
+              accentColorClass="bg-purple-900 hover:bg-purple-950"
+            />
+          </div>
+          <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4 shadow-xs">
+            <h3 className="text-base font-bold text-stone-900">
+              Payment Gateways &amp; Platform Settings
+            </h3>
+            <div className="space-y-3 text-xs">
             <div>
               <label className="block font-bold text-stone-700 mb-1">
                 eSewa Merchant Code (Sandbox / Live)
@@ -988,6 +1003,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 className="w-full p-2 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
               />
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -1010,8 +1026,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 {users.map((u) => (
                   <tr key={u.id} className="hover:bg-stone-50">
                     <td className="p-3">
-                      <div className="font-bold text-stone-900">{u.fullName}</div>
-                      <div className="text-[10px] text-stone-400">{u.email}</div>
+                      <div className="flex items-center gap-2.5">
+                        <UserAvatar
+                          src={u.avatarUrl}
+                          name={u.fullName}
+                          email={u.email}
+                          sizeClass="w-8 h-8"
+                          textClass="text-xs"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-stone-900 truncate">{u.fullName}</div>
+                          <div className="text-[10px] text-stone-400 truncate">{u.email}</div>
+                        </div>
+                      </div>
                     </td>
                     <td className="p-3 uppercase font-bold text-[10px]">{u.role}</td>
                     <td className="p-3">

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { OrderStatus } from '../types';
+import { UserAvatar } from '../components/UserAvatar';
+import { AvatarUploader } from '../components/AvatarUploader';
 
 interface CustomerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -117,17 +119,13 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
       {/* Top Profile Header */}
       <div className="bg-white rounded-2xl border border-stone-200 p-6 flex flex-wrap items-center justify-between gap-4 shadow-xs">
         <div className="flex items-center gap-4">
-          {currentUser.avatarUrl ? (
-            <img
-              src={currentUser.avatarUrl}
-              alt={currentUser.fullName || currentUser.email}
-              className="w-16 h-16 rounded-full object-cover ring-2 ring-emerald-700/20"
-            />
-          ) : (
-            <div className="w-16 h-16 rounded-full bg-emerald-800 text-white font-black text-xl flex items-center justify-center">
-              {(currentUser.fullName || currentUser.email.split('@')[0] || 'U').charAt(0).toUpperCase()}
-            </div>
-          )}
+          <UserAvatar
+            src={currentUser.avatarUrl}
+            name={currentUser.fullName}
+            email={currentUser.email}
+            sizeClass="w-16 h-16"
+            textClass="text-xl"
+          />
 
           <div>
             <div className="flex items-center gap-2">
@@ -498,6 +496,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
       {activeTab === 'profile' && (
         <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4 max-w-xl shadow-xs">
           <h3 className="text-base font-bold text-stone-900">Personal Information</h3>
+          <div className="pb-4 border-b border-stone-100">
+            <AvatarUploader label="Profile Photo" />
+          </div>
           <div className="space-y-3 text-xs">
             <div>
               <label className="block font-bold text-stone-700 mb-1">Full Name</label>
@@ -528,7 +529,9 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
               />
             </div>
             <div>
-              <label className="block font-bold text-stone-700 mb-1">Avatar Image URL</label>
+              <label className="block font-bold text-stone-700 mb-1">
+                Avatar Image URL (Optional)
+              </label>
               <input
                 type="url"
                 value={currentUser.avatarUrl || ''}

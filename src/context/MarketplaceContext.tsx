@@ -76,7 +76,9 @@ interface MarketplaceContextType {
   signInWithGoogle: () => Promise<AuthResult>;
   resetPassword: (email: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
-  updateUserProfile: (profile: Partial<UserProfile>) => Promise<void>;
+  updateUserProfile: (
+    profile: Partial<UserProfile>
+  ) => Promise<{ success: boolean; error?: string }>;
   saveAddress: (address: Omit<Address, 'id'>) => Promise<Address | null>;
   deleteAddress: (id: string) => Promise<void>;
 
@@ -594,27 +596,46 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Signed out successfully.');
   };
 
-  const updateUserProfile = async (profile: Partial<UserProfile>) => {
-    if (!currentUser) return;
-    const sb = requireSupabase();
-    const { data, error } = await sb
-      .from('profiles')
-      .update({
-        full_name: profile.fullName ?? currentUser.fullName,
-        phone: profile.phone ?? currentUser.phone ?? null,
-        avatar_url: profile.avatarUrl ?? currentUser.avatarUrl ?? null,
-      })
-      .eq('id', currentUser.id)
-      .select('*')
-      .single();
-
-    if (error) {
-      showToast(error.message);
-      return;
+  const updateUserProfile = async (
+    profile: Partial<UserProfile>
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!currentUser) {
+      return { success: false, error: 'You must be signed in to update your profile.' };
     }
-    if (data) {
-      setCurrentUser(mapProfileRow(data, currentUser.savedAddresses));
-      showToast('Profile updated successfully.');
+    try {
+      const sb = requireSupabase();
+      const nextAvatarUrl =
+        profile.avatarUrl !== undefined
+          ? profile.avatarUrl.trim() || null
+          : currentUser.avatarUrl ?? null;
+
+      const { data, error } = await sb
+        .from('profiles')
+        .update({
+          full_name: profile.fullName ?? currentUser.fullName,
+          phone: profile.phone ?? currentUser.phone ?? null,
+          avatar_url: nextAvatarUrl,
+        })
+        .eq('id', currentUser.id)
+        .select('*')
+        .single();
+
+      if (error) {
+        showToast(error.message);
+        return { success: false, error: error.message };
+      }
+      if (data) {
+        const updated = mapProfileRow(data, currentUser.savedAddresses);
+        setCurrentUser(updated);
+        setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? updated : u)));
+        showToast('Profile updated successfully.');
+        return { success: true };
+      }
+      return { success: false, error: 'Unable to update profile.' };
+    } catch (err: any) {
+      const message = err?.message || 'Unable to update profile.';
+      showToast(message);
+      return { success: false, error: message };
     }
   };
 

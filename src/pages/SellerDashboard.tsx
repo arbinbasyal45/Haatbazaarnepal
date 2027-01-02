@@ -24,6 +24,8 @@ import {
   calculateSellerEarningsSummary,
   getSellerSubOrderEntries,
 } from '../utils/commission';
+import { UserAvatar } from '../components/UserAvatar';
+import { AvatarUploader } from '../components/AvatarUploader';
 
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -338,22 +340,33 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     <div className="container mx-auto px-4 py-8 space-y-6">
       {/* Seller Header */}
       <div className="bg-gradient-to-r from-emerald-950 to-teal-900 rounded-2xl p-6 text-white flex flex-wrap items-center justify-between gap-4 shadow-md">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] bg-amber-400 text-stone-900 font-black px-2 py-0.5 rounded uppercase">
-              VERIFIED VENDOR
-            </span>
-            <span className="text-xs text-emerald-300">
-              PAN: {currentSeller?.panNumber || 'Pending Verification'}
-            </span>
+        <div className="flex items-center gap-4">
+          <UserAvatar
+            src={currentUser.avatarUrl}
+            name={currentUser.fullName}
+            email={currentUser.email}
+            sizeClass="w-14 h-14"
+            textClass="text-lg"
+            bgClass="bg-emerald-700 text-white"
+            ringClass="ring-2 ring-amber-400/70"
+          />
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] bg-amber-400 text-stone-900 font-black px-2 py-0.5 rounded uppercase">
+                VERIFIED VENDOR
+              </span>
+              <span className="text-xs text-emerald-300">
+                PAN: {currentSeller?.panNumber || 'Pending Verification'}
+              </span>
+            </div>
+            <h1 className="text-2xl font-black font-serif mt-1">
+              {currentSeller?.storeName || 'My Vendor Hub'}
+            </h1>
+            <p className="text-xs text-emerald-200">
+              {currentSeller?.locationCity}, {currentSeller?.locationProvince} &bull; Rating:{' '}
+              {currentSeller?.rating || 4.9} ★
+            </p>
           </div>
-          <h1 className="text-2xl font-black font-serif mt-1">
-            {currentSeller?.storeName || 'My Vendor Hub'}
-          </h1>
-          <p className="text-xs text-emerald-200">
-            {currentSeller?.locationCity}, {currentSeller?.locationProvince} &bull; Rating:{' '}
-            {currentSeller?.rating || 4.9} ★
-          </p>
         </div>
 
         <button
@@ -425,6 +438,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           }`}
         >
           My Sub-Orders ({mySubOrderEntries.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('settings')}
+          className={`pb-3 px-3 border-b-2 transition-colors flex items-center gap-1.5 ${
+            activeTab === 'settings' ? 'border-emerald-800 text-emerald-900' : 'border-transparent'
+          }`}
+        >
+          <Settings className="w-3.5 h-3.5" />
+          <span>Profile &amp; Photo</span>
         </button>
       </div>
 
@@ -696,6 +719,43 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                 );
               })
             )}
+          </div>
+        </div>
+      )}
+
+      {/* SELLER PROFILE & PHOTO TAB */}
+      {activeTab === 'settings' && (
+        <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-5 max-w-xl shadow-xs">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">Seller Profile &amp; Photo</h3>
+            <p className="text-xs text-stone-500 mt-0.5">
+              This photo appears across the header, your account, and vendor hub.
+            </p>
+          </div>
+          <div className="pb-4 border-b border-stone-100">
+            <AvatarUploader label="Seller Profile Photo" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="bg-stone-50 border border-stone-200 rounded-lg p-3">
+              <div className="text-[11px] text-stone-500 font-medium">Account Name</div>
+              <div className="font-bold text-stone-900 mt-0.5">
+                {currentUser.fullName || currentUser.email.split('@')[0]}
+              </div>
+            </div>
+            <div className="bg-stone-50 border border-stone-200 rounded-lg p-3">
+              <div className="text-[11px] text-stone-500 font-medium">Store Name</div>
+              <div className="font-bold text-stone-900 mt-0.5">{currentSeller.storeName}</div>
+            </div>
+            <div className="bg-stone-50 border border-stone-200 rounded-lg p-3">
+              <div className="text-[11px] text-stone-500 font-medium">Email</div>
+              <div className="font-bold text-stone-900 mt-0.5 truncate">{currentUser.email}</div>
+            </div>
+            <div className="bg-stone-50 border border-stone-200 rounded-lg p-3">
+              <div className="text-[11px] text-stone-500 font-medium">Location</div>
+              <div className="font-bold text-stone-900 mt-0.5">
+                {currentSeller.locationCity}, {currentSeller.locationProvince}
+              </div>
+            </div>
           </div>
         </div>
       )}

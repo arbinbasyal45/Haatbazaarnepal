@@ -13,6 +13,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { UserAvatar } from './UserAvatar';
 
 interface NavbarProps {
   onNavigate: (view: string, data?: any) => void;
@@ -282,17 +283,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigate, activeView, onOpenAu
                   className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-stone-100 transition-colors"
                   aria-label="My Account"
                 >
-                  {currentUser.avatarUrl ? (
-                    <img
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.fullName || currentUser.email}
-                      className="w-8 h-8 rounded-full object-cover ring-2 ring-emerald-700/20"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center text-xs shrink-0">
-                      {(currentUser.fullName || currentUser.email.split('@')[0] || 'U').charAt(0).toUpperCase()}
-                    </div>
-                  )}
+                  <UserAvatar
+                    src={currentUser.avatarUrl}
+                    name={currentUser.fullName}
+                    email={currentUser.email}
+                  />
                   <span className="text-xs font-semibold text-stone-800 hidden md:inline max-w-[140px] truncate">
                     {currentUser.fullName || currentUser.email.split('@')[0]}
                   </span>

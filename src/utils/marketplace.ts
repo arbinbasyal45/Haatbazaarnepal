@@ -31,9 +31,9 @@ export const DEFAULT_EVERGREEN_BANNER: PromotionalBanner = {
 
 export const DEFAULT_SETTINGS: WebsiteSettings = {
   siteName: 'HaatBazaar',
-  supportPhone: '+977-1-4268999',
+  supportPhone: '+977-9806606729',
   supportEmail: 'support@haatbazaar.com.np',
-  officeAddress: 'Kathmandu 44600, Nepal',
+  officeAddress: 'Pokhara, Gandaki, Nepal',
   defaultDeliveryFee: 100,
   freeDeliveryThreshold: 4000,
   currency: 'NPR',
@@ -408,9 +408,17 @@ export function mapSettingsRow(row: Record<string, any>): WebsiteSettings {
   const bank = (row.bank_account_details || {}) as Record<string, any>;
   return {
     siteName: String(row.site_name || DEFAULT_SETTINGS.siteName),
-    supportPhone: String(row.support_phone || DEFAULT_SETTINGS.supportPhone),
+    supportPhone: (() => {
+      const raw = String(row.support_phone || '').trim();
+      return !raw || raw === '+977-1-4268999' ? DEFAULT_SETTINGS.supportPhone : raw;
+    })(),
     supportEmail: String(row.support_email || DEFAULT_SETTINGS.supportEmail),
-    officeAddress: String(row.office_address || DEFAULT_SETTINGS.officeAddress),
+    officeAddress: (() => {
+      const raw = String(row.office_address || '').trim();
+      return !raw || raw === 'Kathmandu 44600, Nepal' || raw === 'Kathmandu, Nepal'
+        ? DEFAULT_SETTINGS.officeAddress
+        : raw;
+    })(),
     defaultDeliveryFee: Number(row.default_delivery_fee ?? DEFAULT_SETTINGS.defaultDeliveryFee),
     freeDeliveryThreshold: Number(row.free_delivery_threshold ?? DEFAULT_SETTINGS.freeDeliveryThreshold),
     currency: String(row.currency || DEFAULT_SETTINGS.currency),

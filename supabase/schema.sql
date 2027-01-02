@@ -408,9 +408,9 @@ create index if not exists idx_reviews_product_id on public.reviews (product_id)
 create table if not exists public.website_settings (
   id integer primary key check (id = 1),
   site_name text not null default 'HaatBazaar',
-  support_phone text not null default '+977-1-4268999',
+  support_phone text not null default '+977-9806606729',
   support_email text not null default 'support@haatbazaar.com.np',
-  office_address text not null default 'Kathmandu, Nepal',
+  office_address text not null default 'Pokhara, Gandaki, Nepal',
   default_delivery_fee numeric(10, 2) not null default 100,
   free_delivery_threshold numeric(10, 2) not null default 4000,
   currency text not null default 'NPR',
@@ -590,6 +590,55 @@ create policy "Public can read website settings" on public.website_settings for 
 drop policy if exists "Admins update website settings" on public.website_settings;
 create policy "Admins update website settings" on public.website_settings
   for all using (public.is_admin()) with check (public.is_admin());
+
+-- -----------------------------------------------------------------------------
+-- 12. STORAGE BUCKET & RLS POLICIES: avatars (Profile Photos for All Roles)
+-- -----------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'avatars',
+  'avatars',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
+
+drop policy if exists "Public can view avatars" on storage.objects;
+create policy "Public can view avatars" on storage.objects
+  for select using (bucket_id = 'avatars');
+
+drop policy if exists "Users upload own avatar" on storage.objects;
+create policy "Users upload own avatar" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "Users update own avatar" on storage.objects;
+create policy "Users update own avatar" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'avatars'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  )
+  with check (
+    bucket_id = 'avatars'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "Users delete own avatar" on storage.objects;
+create policy "Users delete own avatar" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'avatars'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
 
 -- Refresh PostgREST schema cache immediately so tables are visible without PGRST205
 notify pgrst, 'reload schema';
