@@ -34,6 +34,8 @@ import {
 } from '../utils/commission';
 import { UserAvatar } from '../components/UserAvatar';
 import { AvatarUploader } from '../components/AvatarUploader';
+import { CategoryIconTile, ProductImage } from '../components/CategoryIcon';
+import { resolveCategoryIconKey } from '../utils/categoryIcons';
 
 interface AdminDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -129,11 +131,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const handleCreateCategory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatName) return;
+    const slug = newCatSlug || newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const iconName = resolveCategoryIconKey({ name: newCatName, slug });
     addCategory({
       name: newCatName,
-      slug: newCatSlug || newCatName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-      iconName: 'Boxes',
-      imageUrl: newCatImg || 'https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=400&q=80',
+      slug,
+      iconName,
+      imageUrl: newCatImg.trim() || undefined,
       displayOrder: categories.length + 1,
       featured: true
     });
@@ -799,11 +803,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 {products.map((p) => (
                   <tr key={p.id} className="hover:bg-stone-50">
                     <td className="p-3 flex items-center gap-2">
-                      <img
-                        src={p.images[0]}
-                        alt=""
-                        className="w-9 h-9 rounded object-cover border border-stone-200"
-                      />
+                      <div className="w-9 h-9 rounded overflow-hidden border border-stone-200 bg-stone-50 shrink-0">
+                        <ProductImage
+                          images={p.images}
+                          alt={p.title}
+                          categoryName={p.categoryName}
+                          className="w-full h-full object-cover"
+                          placeholderClassName="w-full h-full bg-stone-50 flex items-center justify-center"
+                          iconContainerSize="sm"
+                        />
+                      </div>
                       <span className="font-bold text-stone-900 truncate max-w-xs">{p.title}</span>
                     </td>
                     <td className="p-3 text-stone-600">{p.sellerStoreName}</td>
@@ -861,26 +870,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 items-stretch">
             {categories.map((c) => (
               <div
                 key={c.id}
-                className="bg-white p-3 rounded-xl border border-stone-200 flex items-center justify-between text-xs shadow-xs"
+                className="group h-full bg-white p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2 text-xs shadow-xs"
               >
-                <div className="flex items-center gap-2">
-                  <img
-                    src={c.imageUrl}
-                    alt=""
-                    className="w-8 h-8 rounded-full object-cover border border-stone-200"
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CategoryIconTile
+                    name={c.name}
+                    slug={c.slug}
+                    iconName={c.iconName}
+                    size="sm"
                   />
-                  <div>
-                    <div className="font-bold text-stone-900">{c.name}</div>
-                    <div className="text-[10px] text-stone-400">slug: {c.slug}</div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-stone-900 truncate">{c.name}</div>
+                    <div className="text-[10px] text-stone-400 truncate">slug: {c.slug}</div>
                   </div>
                 </div>
                 <button
                   onClick={() => deleteCategory(c.id)}
-                  className="text-stone-300 hover:text-rose-600 p-1"
+                  className="text-stone-300 hover:text-rose-600 p-1 shrink-0"
                   title="Delete Category"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -906,13 +916,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       className="w-full p-2 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
                     />
                   </div>
+                  <div className="flex items-center gap-3 p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <CategoryIconTile
+                      name={newCatName}
+                      slug={newCatSlug}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-stone-800 truncate">
+                        {newCatName.trim() || 'Category Icon Preview'}
+                      </div>
+                      <div className="text-[10px] text-stone-500">
+                        Matched icon updates automatically from category name.
+                      </div>
+                    </div>
+                  </div>
                   <div>
-                    <label className="block font-bold text-stone-700 mb-1">Image URL</label>
+                    <label className="block font-bold text-stone-700 mb-1">
+                      Optional Reference Image URL
+                    </label>
                     <input
                       type="url"
                       value={newCatImg}
                       onChange={(e) => setNewCatImg(e.target.value)}
-                      placeholder="https://..."
+                      placeholder="Optional — leave blank to use unified icon"
                       className="w-full p-2 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
                     />
                   </div>

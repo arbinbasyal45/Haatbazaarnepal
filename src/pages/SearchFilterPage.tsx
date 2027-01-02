@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductCard } from '../components/ProductCard';
+import { CategoryIcon } from '../components/CategoryIcon';
 
 interface SearchFilterPageProps {
   initialQuery?: string;
@@ -194,13 +195,21 @@ export const SearchFilterPage: React.FC<SearchFilterPageProps> = ({
                   <button
                     key={c.id}
                     onClick={() => setSelectedCategory(c.slug)}
-                    className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors truncate ${
+                    className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center gap-2 ${
                       selectedCategory === c.slug
                         ? 'bg-emerald-800 text-white font-bold'
                         : 'text-stone-600 hover:bg-stone-100'
                     }`}
                   >
-                    {c.name}
+                    <CategoryIcon
+                      name={c.name}
+                      slug={c.slug}
+                      iconName={c.iconName}
+                      className={`w-3.5 h-3.5 shrink-0 stroke-[1.75] ${
+                        selectedCategory === c.slug ? 'text-white' : 'text-stone-700'
+                      }`}
+                    />
+                    <span className="truncate">{c.name}</span>
                   </button>
                 ))}
               </div>

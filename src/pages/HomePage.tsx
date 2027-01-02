@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductCard } from '../components/ProductCard';
+import { CategoryIconTile } from '../components/CategoryIcon';
 import { DEFAULT_EVERGREEN_BANNER } from '../utils/marketplace';
 
 interface HomePageProps {
@@ -221,26 +222,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenAuthModal 
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4 items-stretch">
             {categories.map((category) => (
               <button
                 key={category.id}
                 type="button"
                 onClick={() => onNavigate('category', { categorySlug: category.slug })}
-                className="group bg-white rounded-xl border border-stone-200 hover:border-emerald-600 p-3 flex flex-col items-center text-center cursor-pointer hover:shadow-md transition-all"
+                className="group h-full min-h-[126px] bg-white rounded-xl border border-stone-200 hover:border-stone-400 p-4 flex flex-col items-center justify-start text-center cursor-pointer hover:shadow-md transition-all"
               >
-                <div className="w-16 h-16 rounded-full overflow-hidden mb-2 bg-stone-100 ring-2 ring-stone-100 group-hover:ring-emerald-700/30 transition-all flex items-center justify-center">
-                  {category.imageUrl ? (
-                    <img
-                      src={category.imageUrl}
-                      alt={category.name}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                    />
-                  ) : (
-                    <PackageOpen className="w-6 h-6 text-emerald-800" />
-                  )}
-                </div>
-                <span className="text-xs font-bold text-stone-800 group-hover:text-emerald-800 line-clamp-1">
+                <CategoryIconTile
+                  name={category.name}
+                  slug={category.slug}
+                  iconName={category.iconName}
+                  size="md"
+                  className="mb-3 group-hover:bg-stone-100 group-hover:border-stone-300"
+                />
+                <span className="text-xs font-bold text-stone-800 group-hover:text-stone-950 leading-snug line-clamp-2 min-h-[2rem] flex items-center justify-center">
                   {category.name}
                 </span>
               </button>

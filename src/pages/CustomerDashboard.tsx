@@ -19,6 +19,7 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { OrderStatus } from '../types';
 import { UserAvatar } from '../components/UserAvatar';
 import { AvatarUploader } from '../components/AvatarUploader';
+import { ProductImage } from '../components/CategoryIcon';
 
 interface CustomerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -339,11 +340,17 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {wishlistedProducts.map((p) => (
                 <div key={p.id} className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs">
-                  <img
-                    src={p.images[0]}
-                    alt={p.title}
-                    className="w-full h-40 rounded-lg object-cover"
-                  />
+                  <div className="w-full h-40 rounded-lg overflow-hidden bg-stone-50 border border-stone-100">
+                    <ProductImage
+                      images={p.images}
+                      alt={p.title}
+                      categoryName={p.categoryName}
+                      className="w-full h-full object-cover"
+                      placeholderClassName="w-full h-full bg-stone-50 flex flex-col items-center justify-center gap-1.5"
+                      iconContainerSize="md"
+                      showPlaceholderLabel
+                    />
+                  </div>
                   <div>
                     <h4 className="text-xs font-bold text-stone-900 truncate">{p.title}</h4>
                     <div className="text-xs font-black font-serif text-emerald-800 mt-1">

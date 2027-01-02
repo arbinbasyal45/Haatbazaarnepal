@@ -31,6 +31,7 @@ import {
   savePendingKhaltiSession,
 } from '../lib/khalti';
 import { resolveBankAccountDetails } from '../config/payments';
+import { ProductImage } from '../components/CategoryIcon';
 
 interface CartCheckoutProps {
   onNavigate: (view: string, data?: any) => void;
@@ -464,11 +465,16 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
 
                   return (
                     <div key={item.productId} className="py-4 flex gap-4 items-center">
-                      <img
-                        src={item.product.images[0]}
-                        alt={item.product.title}
-                        className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
-                      />
+                      <div className="w-20 h-20 rounded-xl overflow-hidden border border-stone-200 bg-stone-50 shrink-0">
+                        <ProductImage
+                          images={item.product.images}
+                          alt={item.product.title}
+                          categoryName={item.product.categoryName}
+                          className="w-full h-full object-cover"
+                          placeholderClassName="w-full h-full bg-stone-50 flex items-center justify-center"
+                          iconContainerSize="sm"
+                        />
+                      </div>
 
                       <div className="flex-1 min-w-0">
                         <div className="text-[10px] uppercase font-bold text-emerald-800">

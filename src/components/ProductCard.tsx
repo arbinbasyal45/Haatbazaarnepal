@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Product } from '../types';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { ProductImage } from './CategoryIcon';
 
 interface ProductCardProps {
   product: Product;
@@ -28,7 +29,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onNavigate })
     : 0;
 
   return (
-    <div className="group bg-white rounded-xl border border-stone-200 hover:border-emerald-700/50 hover:shadow-lg transition-all duration-200 flex flex-col overflow-hidden relative">
+    <div className="group h-full bg-white rounded-xl border border-stone-200 hover:border-emerald-700/50 hover:shadow-lg transition-all duration-200 flex flex-col overflow-hidden relative">
       {/* Top badges */}
       <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1 items-start">
         {hasDiscount && (
@@ -62,12 +63,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onNavigate })
       {/* Product Image */}
       <div
         onClick={() => onNavigate('product-detail', { productId: product.id })}
-        className="w-full pt-[80%] relative overflow-hidden bg-stone-100 cursor-pointer"
+        className="w-full aspect-[5/4] relative overflow-hidden bg-stone-50 cursor-pointer shrink-0 border-b border-stone-100"
       >
-        <img
-          src={product.images[0] || 'https://images.unsplash.com/photo-1560343090-f0409e92791a?auto=format&fit=crop&w=600&q=80'}
+        <ProductImage
+          images={product.images}
           alt={product.title}
+          categoryName={product.categoryName}
           className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          placeholderClassName="absolute inset-0 w-full h-full bg-stone-50 flex flex-col items-center justify-center gap-2 text-stone-400"
+          iconContainerSize="md"
+          showPlaceholderLabel
           loading="lazy"
         />
         {product.stock <= 3 && product.stock > 0 && (
@@ -99,7 +104,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onNavigate })
           {/* Title */}
           <h3
             onClick={() => onNavigate('product-detail', { productId: product.id })}
-            className="font-bold text-stone-900 text-sm leading-snug line-clamp-2 hover:text-emerald-800 cursor-pointer transition-colors mb-2"
+            className="font-bold text-stone-900 text-sm leading-snug line-clamp-2 min-h-[2.5rem] hover:text-emerald-800 cursor-pointer transition-colors mb-2"
           >
             {product.title}
           </h3>

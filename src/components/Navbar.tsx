@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { UserAvatar } from './UserAvatar';
+import { ProductImage } from './CategoryIcon';
 
 interface NavbarProps {
   onNavigate: (view: string, data?: any) => void;
@@ -169,13 +170,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onNavigate, activeView, onOpenAu
                     }}
                     className="w-full text-left flex items-center gap-3 p-2.5 hover:bg-emerald-50 cursor-pointer transition-colors border-b border-stone-50 last:border-0"
                   >
-                    {p.images[0] && (
-                      <img
-                        src={p.images[0]}
+                    <div className="w-10 h-10 rounded-md overflow-hidden border border-stone-200 bg-stone-50 shrink-0">
+                      <ProductImage
+                        images={p.images}
                         alt={p.title}
-                        className="w-10 h-10 rounded-md object-cover border border-stone-200"
+                        categoryName={p.categoryName}
+                        className="w-full h-full object-cover"
+                        placeholderClassName="w-full h-full bg-stone-50 flex items-center justify-center"
+                        iconContainerSize="sm"
                       />
-                    )}
+                    </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-stone-800 truncate">{p.title}</p>
                       <div className="flex items-center gap-2 text-[11px]">

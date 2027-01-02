@@ -26,6 +26,7 @@ import {
 } from '../utils/commission';
 import { UserAvatar } from '../components/UserAvatar';
 import { AvatarUploader } from '../components/AvatarUploader';
+import { ProductImage } from '../components/CategoryIcon';
 
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -523,11 +524,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                   myProducts.map((p) => (
                     <tr key={p.id} className="hover:bg-stone-50">
                       <td className="p-3 flex items-center gap-2.5">
-                        <img
-                          src={p.images[0]}
-                          alt=""
-                          className="w-10 h-10 rounded-lg object-cover border border-stone-200"
-                        />
+                        <div className="w-10 h-10 rounded-lg overflow-hidden border border-stone-200 bg-stone-50 shrink-0">
+                          <ProductImage
+                            images={p.images}
+                            alt={p.title}
+                            categoryName={p.categoryName}
+                            className="w-full h-full object-cover"
+                            placeholderClassName="w-full h-full bg-stone-50 flex items-center justify-center"
+                            iconContainerSize="sm"
+                          />
+                        </div>
                         <div className="max-w-xs">
                           <div className="font-bold text-stone-900 truncate">{p.title}</div>
                           <div className="text-[10px] text-stone-400">{p.brand}</div>

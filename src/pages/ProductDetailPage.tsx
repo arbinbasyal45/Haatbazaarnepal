@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductCard } from '../components/ProductCard';
+import { ProductImage } from '../components/CategoryIcon';
 import { getRemainingStock, getStockLimitMessage } from '../utils/marketplace';
 
 interface ProductDetailPageProps {
@@ -163,11 +164,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 bg-white rounded-2xl border border-stone-200 p-4 sm:p-8 shadow-xs">
         {/* Gallery */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="relative aspect-square rounded-xl overflow-hidden bg-stone-100 border border-stone-200">
-            <img
-              src={product.images[selectedImageIndex] || product.images[0]}
+          <div className="relative aspect-square rounded-xl overflow-hidden bg-stone-50 border border-stone-200">
+            <ProductImage
+              images={product.images}
+              imageIndex={selectedImageIndex}
               alt={product.title}
+              categoryName={product.categoryName}
               className="w-full h-full object-cover"
+              placeholderClassName="w-full h-full bg-stone-50 flex flex-col items-center justify-center gap-2 text-stone-400"
+              iconContainerSize="lg"
+              showPlaceholderLabel
+              loading="eager"
             />
             {hasDiscount && (
               <span className="absolute top-3 left-3 bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-full shadow-sm">
@@ -179,15 +186,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           {/* Thumbnails */}
           {product.images.length > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-1">
-              {product.images.map((img, idx) => (
+              {product.images.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setSelectedImageIndex(idx)}
-                  className={`w-16 h-16 rounded-lg overflow-hidden border-2 transition-all ${
+                  className={`w-16 h-16 rounded-lg overflow-hidden border-2 transition-all bg-stone-50 shrink-0 ${
                     idx === selectedImageIndex ? 'border-emerald-700' : 'border-stone-200 opacity-70'
                   }`}
                 >
-                  <img src={img} alt="" className="w-full h-full object-cover" />
+                  <ProductImage
+                    images={product.images}
+                    imageIndex={idx}
+                    alt={`${product.title} thumbnail ${idx + 1}`}
+                    categoryName={product.categoryName}
+                    className="w-full h-full object-cover"
+                    placeholderClassName="w-full h-full bg-stone-50 flex items-center justify-center"
+                    iconContainerSize="sm"
+                  />
                 </button>
               ))}
             </div>
