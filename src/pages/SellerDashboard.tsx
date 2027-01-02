@@ -20,12 +20,6 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
 import { uploadProductImage } from '../lib/uploadProductImage';
-
-import { useMarketplace } from '../context/MarketplaceContext';
-import { Product, OrderStatus } from '../types';
-import { uploadProductImage } from '../lib/uploadProductImage';
-
-
 interface SellerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
 }
