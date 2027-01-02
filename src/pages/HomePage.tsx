@@ -17,11 +17,22 @@ import { DEFAULT_EVERGREEN_BANNER } from '../utils/marketplace';
 
 interface HomePageProps {
   onNavigate: (view: string, data?: any) => void;
+  onOpenAuthModal?: () => void;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
-  const { categories, products, banners, reviews, isLoadingCatalog, catalogError, refreshCatalog, showToast } =
-    useMarketplace();
+export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenAuthModal }) => {
+  const {
+    currentUser,
+    currentSeller,
+    categories,
+    products,
+    banners,
+    reviews,
+    isLoadingCatalog,
+    catalogError,
+    refreshCatalog,
+    showToast,
+  } = useMarketplace();
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false);
@@ -46,6 +57,28 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       showToast('Thank you for subscribing to HaatBazaar updates!');
       setNewsletterEmail('');
     }
+  };
+
+  const handleSellClick = () => {
+    if (!currentUser) {
+      if (onOpenAuthModal) {
+        onOpenAuthModal();
+      } else {
+        onNavigate('seller-register');
+      }
+      return;
+    }
+
+    if (
+      currentUser.role === 'seller' ||
+      currentUser.role === 'admin' ||
+      currentSeller?.status === 'approved'
+    ) {
+      onNavigate('seller-dashboard');
+      return;
+    }
+
+    onNavigate('seller-register');
   };
 
   return (
@@ -79,7 +112,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('seller-register')}
+                  onClick={handleSellClick}
                   className="bg-emerald-900/80 hover:bg-emerald-900 border border-emerald-700 text-white font-semibold px-5 py-3 rounded-xl transition-colors text-sm"
                 >
                   Sell on HaatBazaar

@@ -86,7 +86,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     );
   }
 
-  if (!currentUser || currentUser.role !== 'seller') {
+  if (
+    !currentUser ||
+    (currentUser.role !== 'seller' &&
+      currentUser.role !== 'admin' &&
+      currentSeller?.status !== 'approved')
+  ) {
     return (
       <div className="container mx-auto px-4 py-16 text-center space-y-4">
         <h2 className="text-xl font-bold text-stone-900">Seller Account Required</h2>

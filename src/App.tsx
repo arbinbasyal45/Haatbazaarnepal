@@ -52,7 +52,12 @@ function MarketplaceApp() {
 
       {/* Main Content Router */}
       <main className="flex-1">
-        {activeView === 'home' && <HomePage onNavigate={handleNavigate} />}
+        {activeView === 'home' && (
+          <HomePage
+            onNavigate={handleNavigate}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          />
+        )}
 
         {activeView === 'product-detail' && (
           <ProductDetailPage
