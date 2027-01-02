@@ -144,7 +144,7 @@ export interface Coupon {
 }
 
 export type PaymentMethod = 'esewa' | 'khalti' | 'bank_transfer' | 'cod';
-export type PaymentStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'refunded';
+export type PaymentStatus = 'pending' | 'processing' | 'paid' | 'completed' | 'failed' | 'refunded';
 export type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned';
 
 export interface OrderItem {

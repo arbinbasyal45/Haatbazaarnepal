@@ -127,7 +127,14 @@ interface MarketplaceContextType {
     shippingAddress: Address;
     paymentMethod: PaymentMethod;
     customerNotes?: string;
+    clearCartAfterCreate?: boolean;
   }) => Promise<Order>;
+  confirmEsewaPayment: (data: {
+    orderId: string;
+    transactionUuid: string;
+    transactionCode: string;
+    totalAmount: string;
+  }) => Promise<Order | null>;
 
   // Orders
   orders: Order[];
@@ -1104,10 +1111,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     shippingAddress,
     paymentMethod,
     customerNotes,
+    clearCartAfterCreate = true,
   }: {
     shippingAddress: Address;
     paymentMethod: PaymentMethod;
     customerNotes?: string;
+    clearCartAfterCreate?: boolean;
   }): Promise<Order> => {
     if (!currentUser) throw new Error('Please sign in before placing an order.');
     if (cart.length === 0) throw new Error('Cart is empty.');
@@ -1177,11 +1186,90 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const created = mapOrderRow(row);
     setOrders((prev) => [created, ...prev]);
-    await clearCart();
-    setActiveCoupon(null);
-    showToast(`Order #${created.orderNumber} placed.`);
+    if (clearCartAfterCreate) {
+      await clearCart();
+      setActiveCoupon(null);
+      showToast(`Order #${created.orderNumber} placed.`);
+    }
     return created;
   };
+
+  const confirmEsewaPayment = useCallback(
+    async ({
+      orderId,
+      transactionUuid,
+      transactionCode,
+      totalAmount,
+    }: {
+      orderId: string;
+      transactionUuid: string;
+      transactionCode: string;
+      totalAmount: string;
+    }): Promise<Order | null> => {
+      const sb = requireSupabase();
+      const nowIso = new Date().toISOString();
+
+      const updatePayload: Record<string, any> = {
+        payment_status: 'paid',
+        order_status: 'confirmed',
+        payment_details: {
+          gateway: 'esewa',
+          transactionId: transactionUuid,
+          referenceCode: transactionCode,
+          paidAt: nowIso,
+          amount: totalAmount,
+        },
+      };
+
+      let row: Record<string, any> | null = null;
+      let error: any = null;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const res = await sb
+          .from('orders')
+          .update(updatePayload)
+          .eq('id', orderId)
+          .select('*')
+          .maybeSingle();
+
+        row = res.data;
+        error = res.error;
+        if (!error) break;
+
+        // If table CHECK constraint restricts payment_status to ('pending','processing','completed',...)
+        if (error.code === '23514' && updatePayload.payment_status === 'paid') {
+          updatePayload.payment_status = 'completed';
+          continue;
+        }
+
+        const missingCol = extractMissingColumnName(error, 'orders');
+        if (missingCol && missingCol !== 'payment_status' && missingCol in updatePayload) {
+          delete updatePayload[missingCol];
+          continue;
+        }
+        break;
+      }
+
+      if (error) {
+        throw new Error(error.message || 'Unable to confirm eSewa payment.');
+      }
+
+      const updatedOrder = row ? mapOrderRow(row) : null;
+      if (updatedOrder) {
+        setOrders((prev) =>
+          prev.some((o) => o.id === updatedOrder.id)
+            ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+            : [updatedOrder, ...prev]
+        );
+      }
+
+      await clearCart();
+      setActiveCoupon(null);
+      showToast('eSewa payment verified and order confirmed.');
+      return updatedOrder;
+    },
+    [showToast, currentUser]
+  );
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus, note?: string) => {
     const sb = requireSupabase();
@@ -1386,6 +1474,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         discountTotal: totals.discountTotal,
         cartGrandTotal: totals.grandTotal,
         createOrder,
+        confirmEsewaPayment,
         orders,
         updateOrderStatus,
         updatePaymentStatus,

@@ -17,6 +17,13 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Address, PaymentMethod } from '../types';
+import {
+  buildEsewaPaymentPayload,
+  createEsewaTransactionUuid,
+  getEsewaConfig,
+  savePendingEsewaSession,
+  submitEsewaForm,
+} from '../lib/esewa';
 
 interface CartCheckoutProps {
   onNavigate: (view: string, data?: any) => void;
@@ -123,12 +130,43 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
     setStep('payment_process');
 
     try {
-      // Create order in database
+      const isEsewa = paymentMethod === 'esewa';
+
+      // Create order in database (keep cart intact until eSewa verifies payment on /payment-success)
       const order = await createOrder({
         shippingAddress,
         paymentMethod,
-        customerNotes: notes
+        customerNotes: notes,
+        clearCartAfterCreate: !isEsewa,
       });
+
+      if (isEsewa) {
+        const config = getEsewaConfig();
+        const transactionUuid = createEsewaTransactionUuid(order.id, false);
+        const amountBeforeDelivery = Math.max(0, order.totalAmount - order.deliveryFee);
+        const origin = window.location.origin;
+
+        const payload = await buildEsewaPaymentPayload({
+          amount: amountBeforeDelivery,
+          deliveryFee: order.deliveryFee,
+          transactionUuid,
+          successUrl: `${origin}/payment-success`,
+          failureUrl: `${origin}/payment-failed`,
+          config,
+        });
+
+        savePendingEsewaSession({
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          transactionUuid,
+          amount: amountBeforeDelivery,
+          deliveryFee: order.deliveryFee,
+          totalAmount: order.totalAmount,
+        });
+
+        submitEsewaForm(config.formUrl, payload);
+        return;
+      }
 
       setCreatedOrderNumber(order.orderNumber);
       setCreatedOrderTotal(order.totalAmount);
@@ -728,8 +766,9 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>
-                    Pay Rs. {cartGrandTotal.toLocaleString('en-IN')} via{' '}
-                    {paymentMethod.toUpperCase()}
+                    {paymentMethod === 'esewa'
+                      ? `Pay via eSewa (Rs. ${cartGrandTotal.toLocaleString('en-IN')})`
+                      : `Pay Rs. ${cartGrandTotal.toLocaleString('en-IN')} via ${paymentMethod.toUpperCase()}`}
                   </span>
                 </button>
                 <button

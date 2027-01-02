@@ -20,9 +20,18 @@ import { AdminDashboard } from './pages/AdminDashboard';
 import { SellerRegistrationPage } from './pages/SellerRegistrationPage';
 import { TrackOrderPage } from './pages/TrackOrderPage';
 import { FaqPage } from './pages/FaqPage';
+import { PaymentSuccessPage } from './pages/PaymentSuccessPage';
+import { PaymentFailurePage } from './pages/PaymentFailurePage';
+
+function getInitialViewFromPath(): string {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/payment-success') return 'payment-success';
+  if (path === '/payment-failed') return 'payment-failed';
+  return 'home';
+}
 
 function MarketplaceApp() {
-  const [activeView, setActiveView] = useState<string>('home');
+  const [activeView, setActiveView] = useState<string>(getInitialViewFromPath);
   const [viewParams, setViewParams] = useState<any>({});
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const { toastMessage } = useMarketplace();
@@ -30,6 +39,12 @@ function MarketplaceApp() {
   const handleNavigate = (view: string, data: any = {}) => {
     setActiveView(view);
     setViewParams(data);
+    if (
+      window.location.pathname === '/payment-success' ||
+      window.location.pathname === '/payment-failed'
+    ) {
+      window.history.replaceState({}, '', '/');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -112,6 +127,14 @@ function MarketplaceApp() {
 
         {activeView === 'track-order' && (
           <TrackOrderPage onNavigate={handleNavigate} />
+        )}
+
+        {activeView === 'payment-success' && (
+          <PaymentSuccessPage onNavigate={handleNavigate} />
+        )}
+
+        {activeView === 'payment-failed' && (
+          <PaymentFailurePage onNavigate={handleNavigate} />
         )}
 
         {activeView === 'faq' && <FaqPage />}
