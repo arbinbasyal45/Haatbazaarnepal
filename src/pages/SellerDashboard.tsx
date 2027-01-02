@@ -16,7 +16,6 @@ import {
   Eye,
   Settings
 } from 'lucide-react';
-
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
 import { uploadProductImage } from '../lib/uploadProductImage';
