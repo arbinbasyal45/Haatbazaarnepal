@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import {
+import { uploadProductImage } from '../lib/uploadProductImage';
   Store,
   Package,
   TrendingUp,
