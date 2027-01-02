@@ -22,6 +22,7 @@ import {
   WebsiteSettings,
 } from '../types';
 import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase';
+import { formatOAuthErrorMessage, isGoogleAuthEnabled } from '../lib/authHelpers';
 import {
   buildUserFromSession,
   calculateCartTotals,
@@ -548,22 +549,35 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const signInWithGoogle = async (): Promise<AuthResult> => {
+    if (!isGoogleAuthEnabled(import.meta.env.VITE_ENABLE_GOOGLE_AUTH)) {
+      return {
+        success: false,
+        error: 'Google Sign-In is temporarily unavailable. Please sign in with your email and password.',
+      };
+    }
     if (!supabase) {
       return {
         success: false,
         error: 'Supabase is not configured. Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
       };
     }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-    if (error) {
-      return { success: false, error: error.message };
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        return { success: false, error: formatOAuthErrorMessage(error.message) };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: formatOAuthErrorMessage(err?.message || 'Unable to start Google sign-in.'),
+      };
     }
-    return { success: true };
   };
 
   const resetPassword = async (email: string): Promise<AuthResult> => {

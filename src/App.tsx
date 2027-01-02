@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
+import { parseOAuthCallbackError, stripOAuthErrorParams } from './lib/authHelpers';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -36,7 +37,30 @@ function MarketplaceApp() {
   const [activeView, setActiveView] = useState<string>(getInitialViewFromPath);
   const [viewParams, setViewParams] = useState<any>({});
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const { toastMessage } = useMarketplace();
+
+  useEffect(() => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (
+      path === '/payment-success' ||
+      path === '/payment-failed' ||
+      path === '/khalti-callback'
+    ) {
+      return;
+    }
+    const parsed = parseOAuthCallbackError(window.location.search, window.location.hash);
+    if (!parsed) return;
+
+    setOauthError(parsed.message);
+    setIsAuthModalOpen(true);
+    const cleanedUrl = stripOAuthErrorParams(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash
+    );
+    window.history.replaceState({}, '', cleanedUrl);
+  }, []);
 
   const handleNavigate = (view: string, data: any = {}) => {
     setActiveView(view);
@@ -153,6 +177,8 @@ function MarketplaceApp() {
       {/* Auth Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
+        initialError={oauthError}
+        onClearInitialError={() => setOauthError(null)}
         onClose={() => setIsAuthModalOpen(false)}
         onSuccess={() => handleNavigate('customer-dashboard')}
       />

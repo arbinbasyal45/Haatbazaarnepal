@@ -1,29 +1,77 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Lock, Mail, User, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import {
+  formatOAuthErrorMessage,
+  isGoogleAuthEnabled,
+  parseOAuthCallbackError,
+  stripOAuthErrorParams,
+} from '../lib/authHelpers';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: () => void;
+  initialError?: string | null;
+  onClearInitialError?: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  onSuccess,
+  initialError,
+  onClearInitialError,
+}) => {
   const { login, register, signInWithGoogle, resetPassword, isConfigured } = useMarketplace();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
+  const googleAuthEnabled = isGoogleAuthEnabled(import.meta.env.VITE_ENABLE_GOOGLE_AUTH);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialError) {
+      setMode('login');
+      setErrorMsg(initialError);
+      setInfoMsg(null);
+      return;
+    }
+    const urlOAuthErr = parseOAuthCallbackError(window.location.search, window.location.hash);
+    if (urlOAuthErr) {
+      setMode('login');
+      setErrorMsg(urlOAuthErr.message);
+      setInfoMsg(null);
+      const cleanedUrl = stripOAuthErrorParams(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash
+      );
+      window.history.replaceState({}, '', cleanedUrl);
+    }
+  }, [isOpen, initialError]);
+
   if (!isOpen) return null;
+
+  const handleClose = () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setIsGoogleLoading(false);
+    if (onClearInitialError) onClearInitialError();
+    onClose();
+  };
 
   const switchMode = (next: 'login' | 'register' | 'forgot') => {
     setMode(next);
     setErrorMsg(null);
     setInfoMsg(null);
+    if (onClearInitialError) onClearInitialError();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,15 +120,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   };
 
   const handleGoogleSignIn = async () => {
+    if (!googleAuthEnabled) {
+      setErrorMsg(
+        'Google Sign-In is coming soon. Please sign in with your email and password instead.'
+      );
+      return;
+    }
     setErrorMsg(null);
-    setIsLoading(true);
+    setInfoMsg(null);
+    if (onClearInitialError) onClearInitialError();
+    setIsGoogleLoading(true);
     try {
       const res = await signInWithGoogle();
       if (!res.success) {
         setErrorMsg(res.error || 'Unable to continue with Google.');
+        setIsGoogleLoading(false);
       }
-    } finally {
-      setIsLoading(false);
+    } catch (err: any) {
+      setErrorMsg(formatOAuthErrorMessage(err?.message || 'Unable to continue with Google.'));
+      setIsGoogleLoading(false);
     }
   };
 
@@ -94,7 +152,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 space-y-5 shadow-2xl relative border border-stone-200">
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           aria-label="Close authentication modal"
           className="absolute top-5 right-5 text-stone-400 hover:text-stone-700 p-1"
         >
@@ -267,11 +325,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              disabled={isLoading || !isConfigured}
-              className="w-full border border-stone-300 hover:bg-stone-50 text-stone-800 font-bold py-2.5 rounded-xl text-xs transition-colors disabled:opacity-50"
+              disabled={!googleAuthEnabled || isLoading || isGoogleLoading || !isConfigured}
+              className={`w-full border font-bold py-2.5 px-4 rounded-xl text-xs transition-colors flex items-center justify-center gap-2 disabled:cursor-not-allowed ${
+                googleAuthEnabled
+                  ? 'border-stone-300 hover:bg-stone-50 text-stone-800 disabled:opacity-50'
+                  : 'border-stone-200 bg-stone-50 text-stone-400'
+              }`}
             >
-              Continue with Google
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill={googleAuthEnabled ? '#4285F4' : '#A8A29E'}
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill={googleAuthEnabled ? '#34A853' : '#A8A29E'}
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill={googleAuthEnabled ? '#FBBC05' : '#A8A29E'}
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
+                />
+                <path
+                  fill={googleAuthEnabled ? '#EA4335' : '#A8A29E'}
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+              <span>
+                {!googleAuthEnabled
+                  ? 'Continue with Google (Coming Soon)'
+                  : isGoogleLoading
+                  ? 'Redirecting to Google...'
+                  : 'Continue with Google'}
+              </span>
             </button>
+            {!googleAuthEnabled && (
+              <p className="text-center text-[11px] text-stone-500">
+                Please sign in with your email and password while Google Sign-In is being enabled.
+              </p>
+            )}
           </div>
         ) : (
           <button
