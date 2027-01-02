@@ -27,8 +27,10 @@ import {
   isPaidStatus,
 } from '../config/payments';
 import {
+  calculatePlatformCommissionSummary,
   getOrderSellerSubOrders,
   groupUnpaidDeliveredSubOrdersBySeller,
+  groupUnpaidSubOrdersBySeller,
 } from '../utils/commission';
 import { UserAvatar } from '../components/UserAvatar';
 import { AvatarUploader } from '../components/AvatarUploader';
@@ -116,6 +118,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const totalCompletedOrders = orders.filter((o) => o.orderStatus === 'delivered').length;
   const pendingSellerApplications = sellers.filter((s) => s.status === 'pending');
   const unpaidPayoutGroups = groupUnpaidDeliveredSubOrdersBySeller(orders, sellers);
+  const unpaidSellerBalances = groupUnpaidSubOrdersBySeller(orders, sellers);
+  const platformCommissions = calculatePlatformCommissionSummary(orders);
   const settledSubOrders = orders.flatMap((o) =>
     getOrderSellerSubOrders(o)
       .filter((s) => s.payoutStatus === 'paid')
@@ -236,7 +240,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           [
             ['metrics', 'System Overview'],
             ['orders', `Orders (${orders.length})`],
-            ['payouts', `Payouts (${unpaidPayoutGroups.length})`],
+            ['payouts', `Commissions & Payouts (${unpaidPayoutGroups.length})`],
             ['sellers', `Sellers (${sellers.length})`],
             ['products', `Products (${products.length})`],
             ['categories', `Categories (${categories.length})`],
@@ -258,18 +262,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         ))}
       </div>
 
-      {/* PAYOUTS VIEW (10% Platform Commission & Manual Seller Settlements) */}
+      {/* COMMISSIONS & PAYOUTS VIEW (10% Platform Commission & Manual Seller Settlements) */}
       {activeTab === 'payouts' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-stone-900">
-                Seller Payout Settlements (Delivered Unpaid Sub-Orders)
+                Commissions &amp; Payouts (10% Platform Commission)
               </h3>
               <p className="text-[11px] text-stone-500">
-                Platform retains 10% commission per sale. Record manual Bank Transfer or eSewa settlements below.
+                10% commission applies to item subtotals only (excluding delivery fees). Snapshots are locked at checkout so later rate edits never rewrite past orders.
               </p>
             </div>
+          </div>
+
+          {/* 4-Card Platform Commission Summary */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] text-stone-500 font-medium">Total Gross Sales (Items)</span>
+              <div className="text-xl font-black font-serif text-stone-900 mt-1">
+                Rs. {platformCommissions.totalGrossSales.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[10px] text-stone-400">
+                {platformCommissions.subOrderCount} active sub-order(s)
+              </span>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-purple-200 shadow-xs">
+              <span className="text-[11px] text-purple-800 font-bold">Total Platform Revenue (10%)</span>
+              <div className="text-xl font-black font-serif text-purple-900 mt-1">
+                Rs. {platformCommissions.totalPlatformRevenue.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[10px] text-stone-500">
+                Locked from checkout snapshots
+              </span>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+              <span className="text-[11px] text-stone-500 font-medium">Total Seller Earnings (90%)</span>
+              <div className="text-xl font-black font-serif text-emerald-800 mt-1">
+                Rs. {platformCommissions.totalSellerEarnings.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[10px] text-emerald-700 font-semibold">
+                Paid out: Rs. {platformCommissions.totalPaidOut.toLocaleString('en-IN')}
+              </span>
+            </div>
+
+            <div className="bg-white p-4 rounded-xl border border-amber-200 shadow-xs">
+              <span className="text-[11px] text-amber-900 font-bold">Unpaid Seller Balances</span>
+              <div className="text-xl font-black font-serif text-stone-900 mt-1">
+                Rs. {platformCommissions.totalUnpaidBalance.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[10px] text-stone-500">
+                Ready (delivered): Rs. {platformCommissions.totalDeliveredUnpaidBalance.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+
+          {/* All Unpaid Seller Balances Grouped by Seller */}
+          {unpaidSellerBalances.length > 0 && (
+            <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
+              <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-stone-900">
+                  Unpaid Balances Grouped by Seller
+                </h4>
+                <span className="text-[10px] text-stone-500">
+                  Includes delivered &amp; in-progress sub-orders (excludes cancelled)
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-stone-50/70 text-stone-600 font-bold border-b border-stone-100">
+                    <tr>
+                      <th className="p-3">Seller Store</th>
+                      <th className="p-3">Sub-Orders</th>
+                      <th className="p-3 text-right">Gross Items</th>
+                      <th className="p-3 text-right">10% Fee</th>
+                      <th className="p-3 text-right">In Progress</th>
+                      <th className="p-3 text-right">Ready (Delivered)</th>
+                      <th className="p-3 text-right">Total Unpaid</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {unpaidSellerBalances.map((row) => (
+                      <tr key={row.sellerId} className="hover:bg-stone-50">
+                        <td className="p-3 font-bold text-stone-900">{row.sellerStoreName}</td>
+                        <td className="p-3 text-stone-600">{row.unpaidSubOrderCount}</td>
+                        <td className="p-3 text-right font-mono text-stone-800">
+                          Rs. {row.grossSales.toLocaleString('en-IN')}
+                        </td>
+                        <td className="p-3 text-right font-mono text-purple-800">
+                          Rs. {row.commissionTotal.toLocaleString('en-IN')}
+                        </td>
+                        <td className="p-3 text-right font-mono text-stone-600">
+                          Rs. {row.inProgressUnpaid.toLocaleString('en-IN')}
+                        </td>
+                        <td className="p-3 text-right font-mono font-bold text-emerald-800">
+                          Rs. {row.deliveredUnpaid.toLocaleString('en-IN')}
+                        </td>
+                        <td className="p-3 text-right font-mono font-black text-stone-900">
+                          Rs. {row.totalUnpaid.toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-1">
+            <h4 className="text-xs font-bold text-stone-900">
+              Manual Settlement Queue (Delivered Unpaid Sub-Orders)
+            </h4>
+            <p className="text-[11px] text-stone-500">
+              Record Nabil Bank Transfer or eSewa payout references and mark delivered balances paid.
+            </p>
           </div>
 
           {unpaidPayoutGroups.length === 0 ? (
@@ -343,7 +451,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                         }
                         className="bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-2 text-xs font-bold text-stone-800"
                       >
-                        <option value="bank_transfer">Bank Transfer</option>
+                        <option value="bank_transfer">Nabil Bank Transfer</option>
                         <option value="esewa">eSewa</option>
                       </select>
 
@@ -1111,6 +1219,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               </div>
               <div className="p-2.5 bg-purple-50 text-purple-950 rounded-lg">
                 <strong>Multi-Vendor RBAC:</strong> Strict boundary separation between Customers, Verified Sellers, and Master Administrators.
+              </div>
+              <div className="p-2.5 bg-amber-50 text-amber-950 rounded-lg flex items-center justify-between gap-2">
+                <div>
+                  <strong>10% Platform Commission:</strong>{' '}
+                  Rs. {platformCommissions.totalPlatformRevenue.toLocaleString('en-IN')} revenue &bull;{' '}
+                  Rs. {platformCommissions.totalUnpaidBalance.toLocaleString('en-IN')} unpaid seller balance
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('payouts')}
+                  className="text-purple-900 font-bold hover:underline shrink-0"
+                >
+                  Open Payouts
+                </button>
               </div>
             </div>
           </div>

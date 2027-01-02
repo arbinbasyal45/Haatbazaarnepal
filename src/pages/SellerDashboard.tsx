@@ -399,23 +399,34 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Net Earnings</span>
+          <span className="text-xs text-stone-500 font-medium">Net Earnings (90%)</span>
           <div className="text-xl font-black font-serif text-emerald-800 mt-1">
             Rs. {earnings.netEarnings.toLocaleString('en-IN')}
           </div>
           <span className="text-[10px] text-emerald-700 font-bold">
-            After 10% platform fee
+            Item subtotal minus 10% fee
           </span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Payout Status</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-stone-500 font-medium">Payout Status</span>
+            <span
+              className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                earnings.pendingPayoutAmount > 0
+                  ? 'bg-amber-100 text-amber-900'
+                  : 'bg-emerald-100 text-emerald-900'
+              }`}
+            >
+              {earnings.pendingPayoutAmount > 0 ? 'Pending' : 'Paid'}
+            </span>
+          </div>
           <div className="text-lg font-black font-serif text-stone-900 mt-1">
-            Rs. {earnings.pendingPayoutAmount.toLocaleString('en-IN')} due
+            Rs. {earnings.pendingPayoutAmount.toLocaleString('en-IN')} pending
           </div>
           <span className="text-[10px] text-stone-500">
             Paid: Rs. {earnings.paidOutAmount.toLocaleString('en-IN')} &bull;{' '}
-            {earnings.deliveredUnpaidCount} delivered unpaid
+            {earnings.deliveredUnpaidCount} delivered pending
           </span>
         </div>
       </div>
@@ -578,7 +589,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                               : 'bg-amber-100 text-amber-900'
                           }`}
                         >
-                          Payout: {isPaidOut ? 'Paid' : 'Unpaid'}
+                          Payout: {isPaidOut ? 'Paid' : 'Pending'}
                         </span>
                         <span className="text-stone-400">
                           {entry.customerName} ({entry.customerPhone})
@@ -627,24 +638,38 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                     <div className="space-y-1.5">
                       {subOrder.items.map((item) => {
                         const prodStock = products.find((p) => p.id === item.productId)?.stock;
+                        const lineSub = item.itemSubtotal ?? item.price * item.quantity;
+                        const lineRatePct = Math.round((item.commissionRate ?? 0.1) * 100);
+                        const lineFee =
+                          item.commissionAmount ?? Math.round(lineSub * (item.commissionRate ?? 0.1) * 100) / 100;
+                        const lineNet =
+                          item.sellerPayoutAmount ?? Math.round((lineSub - lineFee) * 100) / 100;
                         return (
                           <div
                             key={`${item.productId}-${item.title}`}
                             className="flex flex-wrap items-center justify-between gap-2 bg-stone-50 rounded-lg px-3 py-2 border border-stone-100"
                           >
-                            <div className="font-semibold text-stone-800">
-                              {item.title}{' '}
-                              <span className="text-stone-500 font-normal">
-                                &times; {item.quantity}
-                              </span>
-                              {typeof prodStock === 'number' && (
-                                <span className="ml-2 text-[10px] text-stone-500">
-                                  ({prodStock} in stock)
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-800">
+                                {item.title}{' '}
+                                <span className="text-stone-500 font-normal">
+                                  &times; {item.quantity}
                                 </span>
-                              )}
+                                {typeof prodStock === 'number' && (
+                                  <span className="ml-2 text-[10px] text-stone-500">
+                                    ({prodStock} in stock)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-stone-500 mt-0.5">
+                                {lineRatePct}% fee: Rs. {lineFee.toLocaleString('en-IN')} &bull; Net ({100 - lineRatePct}%):{' '}
+                                <span className="font-semibold text-emerald-800">
+                                  Rs. {lineNet.toLocaleString('en-IN')}
+                                </span>
+                              </div>
                             </div>
                             <div className="font-mono font-bold text-stone-900">
-                              Rs. {(item.itemSubtotal ?? item.price * item.quantity).toLocaleString('en-IN')}
+                              Rs. {lineSub.toLocaleString('en-IN')}
                             </div>
                           </div>
                         );
@@ -654,19 +679,23 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                     {/* Commission Snapshot */}
                     <div className="grid grid-cols-3 gap-2 bg-emerald-50/60 border border-emerald-100 rounded-lg p-2.5 text-[11px]">
                       <div>
-                        <span className="text-stone-500 block">Gross</span>
+                        <span className="text-stone-500 block">Gross (Items Only)</span>
                         <span className="font-mono font-bold text-stone-900">
                           Rs. {subOrder.itemSubtotal.toLocaleString('en-IN')}
                         </span>
                       </div>
                       <div>
-                        <span className="text-stone-500 block">10% Fee</span>
+                        <span className="text-stone-500 block">
+                          {Math.round(subOrder.commissionRate * 100)}% Platform Fee
+                        </span>
                         <span className="font-mono font-bold text-rose-700">
                           - Rs. {subOrder.commissionAmount.toLocaleString('en-IN')}
                         </span>
                       </div>
                       <div>
-                        <span className="text-stone-500 block">Net Earnings</span>
+                        <span className="text-stone-500 block">
+                          Net Earnings ({100 - Math.round(subOrder.commissionRate * 100)}%)
+                        </span>
                         <span className="font-mono font-bold text-emerald-900">
                           Rs. {subOrder.sellerPayoutAmount.toLocaleString('en-IN')}
                         </span>

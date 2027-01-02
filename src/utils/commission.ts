@@ -68,20 +68,51 @@ export function buildSellerSubOrders(
 
   const subOrders: SellerSubOrder[] = [];
   for (const [sellerId, sellerItems] of bySeller.entries()) {
-    const rawSubtotal = sellerItems.reduce((sum, i) => {
-      const lineSub = i.itemSubtotal != null ? i.itemSubtotal : i.price * i.quantity;
-      return sum + Math.max(0, lineSub);
-    }, 0);
-    const breakdown = calculateCommissionBreakdown(rawSubtotal, commissionRate);
+    const allItemsHaveSnapshot = sellerItems.every(
+      (i) =>
+        i.itemSubtotal != null &&
+        i.commissionRate != null &&
+        i.commissionAmount != null &&
+        i.sellerPayoutAmount != null
+    );
+
+    let itemSubtotal: number;
+    let effectiveRate: number;
+    let commissionAmount: number;
+    let sellerPayoutAmount: number;
+
+    if (allItemsHaveSnapshot) {
+      itemSubtotal = roundCurrency(
+        sellerItems.reduce((sum, i) => sum + Math.max(0, i.itemSubtotal ?? 0), 0)
+      );
+      commissionAmount = roundCurrency(
+        sellerItems.reduce((sum, i) => sum + Math.max(0, i.commissionAmount ?? 0), 0)
+      );
+      sellerPayoutAmount = roundCurrency(
+        sellerItems.reduce((sum, i) => sum + Math.max(0, i.sellerPayoutAmount ?? 0), 0)
+      );
+      effectiveRate = sellerItems[0]?.commissionRate ?? commissionRate;
+    } else {
+      const rawSubtotal = sellerItems.reduce((sum, i) => {
+        const lineSub = i.itemSubtotal != null ? i.itemSubtotal : i.price * i.quantity;
+        return sum + Math.max(0, lineSub);
+      }, 0);
+      const breakdown = calculateCommissionBreakdown(rawSubtotal, commissionRate);
+      itemSubtotal = breakdown.itemSubtotal;
+      effectiveRate = breakdown.commissionRate;
+      commissionAmount = breakdown.commissionAmount;
+      sellerPayoutAmount = breakdown.sellerPayoutAmount;
+    }
+
     subOrders.push({
       id: `sub-${sellerId}`,
       sellerId,
       sellerStoreName: sellerItems[0]?.sellerStoreName || 'Seller Store',
       items: sellerItems,
-      itemSubtotal: breakdown.itemSubtotal,
-      commissionRate: breakdown.commissionRate,
-      commissionAmount: breakdown.commissionAmount,
-      sellerPayoutAmount: breakdown.sellerPayoutAmount,
+      itemSubtotal,
+      commissionRate: effectiveRate,
+      commissionAmount,
+      sellerPayoutAmount,
       shippingStatus: initialShippingStatus,
       payoutStatus: 'unpaid',
     });
@@ -89,9 +120,64 @@ export function buildSellerSubOrders(
   return subOrders;
 }
 
+export interface OrderItemDbRow {
+  order_id: string;
+  seller_id: string;
+  product_id: string | null;
+  title: string;
+  quantity: number;
+  unit_price: number;
+  item_subtotal: number;
+  commission_rate: number;
+  commission_amount: number;
+  seller_payout_amount: number;
+  shipping_status: string;
+  payout_status: 'unpaid';
+}
+
+export function buildOrderItemRows(
+  orderId: string,
+  items: OrderItem[],
+  initialShippingStatus: OrderStatus = 'pending'
+): OrderItemDbRow[] {
+  return items.map((item) => {
+    const subtotal = roundCurrency(
+      item.itemSubtotal != null ? Math.max(0, item.itemSubtotal) : Math.max(0, item.price) * Math.max(0, item.quantity)
+    );
+    const rate =
+      item.commissionRate != null && Number.isFinite(item.commissionRate)
+        ? Math.max(0, Math.min(1, item.commissionRate))
+        : PLATFORM_COMMISSION_RATE;
+    const commissionAmount =
+      item.commissionAmount != null
+        ? roundCurrency(Math.max(0, item.commissionAmount))
+        : roundCurrency(subtotal * rate);
+    const sellerPayoutAmount =
+      item.sellerPayoutAmount != null
+        ? roundCurrency(Math.max(0, item.sellerPayoutAmount))
+        : roundCurrency(subtotal - commissionAmount);
+
+    return {
+      order_id: orderId,
+      seller_id: item.sellerId,
+      product_id: item.productId || null,
+      title: item.title,
+      quantity: Math.max(1, Math.floor(item.quantity)),
+      unit_price: roundCurrency(Math.max(0, item.price)),
+      item_subtotal: subtotal,
+      commission_rate: rate,
+      commission_amount: commissionAmount,
+      seller_payout_amount: sellerPayoutAmount,
+      shipping_status: initialShippingStatus,
+      payout_status: 'unpaid',
+    };
+  });
+}
+
 /**
- * Returns persisted seller sub-orders for an order, or derives them deterministically
- * from order.items for historical orders placed before sub-order snapshots existed.
+ * Returns persisted seller sub-orders for an order, preserving snapshotted commission
+ * values untouched so later commission rate edits never rewrite historical orders.
+ * Falls back to deriving from order.items only for legacy orders without sub-order snapshots.
  */
 export function getOrderSellerSubOrders(order: Order): SellerSubOrder[] {
   const stored = order.paymentDetails?.sellerSubOrders;
@@ -265,4 +351,105 @@ export function groupUnpaidDeliveredSubOrdersBySeller(
   }
 
   return Array.from(groups.values()).sort((a, b) => b.netPayoutDue - a.netPayoutDue);
+}
+
+export interface PlatformCommissionSummary {
+  totalGrossSales: number;
+  totalPlatformRevenue: number;
+  totalSellerEarnings: number;
+  totalPaidOut: number;
+  totalUnpaidBalance: number;
+  totalDeliveredUnpaidBalance: number;
+  subOrderCount: number;
+}
+
+export function calculatePlatformCommissionSummary(orders: Order[]): PlatformCommissionSummary {
+  let totalGrossSales = 0;
+  let totalPlatformRevenue = 0;
+  let totalSellerEarnings = 0;
+  let totalPaidOut = 0;
+  let totalUnpaidBalance = 0;
+  let totalDeliveredUnpaidBalance = 0;
+  let subOrderCount = 0;
+
+  for (const order of orders) {
+    const subs = getOrderSellerSubOrders(order);
+    for (const sub of subs) {
+      if (sub.shippingStatus === 'cancelled') continue;
+      subOrderCount += 1;
+      totalGrossSales += sub.itemSubtotal;
+      totalPlatformRevenue += sub.commissionAmount;
+      totalSellerEarnings += sub.sellerPayoutAmount;
+      if (sub.payoutStatus === 'paid') {
+        totalPaidOut += sub.sellerPayoutAmount;
+      } else {
+        totalUnpaidBalance += sub.sellerPayoutAmount;
+        if (sub.shippingStatus === 'delivered') {
+          totalDeliveredUnpaidBalance += sub.sellerPayoutAmount;
+        }
+      }
+    }
+  }
+
+  return {
+    totalGrossSales: roundCurrency(totalGrossSales),
+    totalPlatformRevenue: roundCurrency(totalPlatformRevenue),
+    totalSellerEarnings: roundCurrency(totalSellerEarnings),
+    totalPaidOut: roundCurrency(totalPaidOut),
+    totalUnpaidBalance: roundCurrency(totalUnpaidBalance),
+    totalDeliveredUnpaidBalance: roundCurrency(totalDeliveredUnpaidBalance),
+    subOrderCount,
+  };
+}
+
+export interface SellerUnpaidBalanceSummary {
+  sellerId: string;
+  sellerStoreName: string;
+  grossSales: number;
+  commissionTotal: number;
+  deliveredUnpaid: number;
+  inProgressUnpaid: number;
+  totalUnpaid: number;
+  unpaidSubOrderCount: number;
+}
+
+export function groupUnpaidSubOrdersBySeller(
+  orders: Order[],
+  sellers: SellerProfile[]
+): SellerUnpaidBalanceSummary[] {
+  const sellerMap = new Map(sellers.map((s) => [s.id, s]));
+  const map = new Map<string, SellerUnpaidBalanceSummary>();
+
+  for (const order of orders) {
+    const subs = getOrderSellerSubOrders(order);
+    for (const sub of subs) {
+      if (sub.shippingStatus === 'cancelled' || sub.payoutStatus === 'paid') continue;
+
+      const sellerProfile = sellerMap.get(sub.sellerId);
+      const existing = map.get(sub.sellerId) || {
+        sellerId: sub.sellerId,
+        sellerStoreName: sellerProfile?.storeName || sub.sellerStoreName,
+        grossSales: 0,
+        commissionTotal: 0,
+        deliveredUnpaid: 0,
+        inProgressUnpaid: 0,
+        totalUnpaid: 0,
+        unpaidSubOrderCount: 0,
+      };
+
+      existing.grossSales = roundCurrency(existing.grossSales + sub.itemSubtotal);
+      existing.commissionTotal = roundCurrency(existing.commissionTotal + sub.commissionAmount);
+      existing.totalUnpaid = roundCurrency(existing.totalUnpaid + sub.sellerPayoutAmount);
+      if (sub.shippingStatus === 'delivered') {
+        existing.deliveredUnpaid = roundCurrency(existing.deliveredUnpaid + sub.sellerPayoutAmount);
+      } else {
+        existing.inProgressUnpaid = roundCurrency(existing.inProgressUnpaid + sub.sellerPayoutAmount);
+      }
+      existing.unpaidSubOrderCount += 1;
+
+      map.set(sub.sellerId, existing);
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => b.totalUnpaid - a.totalUnpaid);
 }

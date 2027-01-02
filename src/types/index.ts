@@ -56,7 +56,7 @@ export interface SellerProfile {
   ratingCount: number;
   totalSales: number;
   revenue: number;
-  commissionRate: number; // e.g. 5%
+  commissionRate: number; // e.g. 10%
   createdAt: string;
 }
 

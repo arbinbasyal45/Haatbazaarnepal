@@ -181,3 +181,140 @@ test('seller earnings summary and admin payout grouping only include delivered u
   assert.equal(payoutGroups[0].netPayoutDue, 900);
   assert.equal(payoutGroups[0].commissionTotal, 100);
 });
+
+test('historical order commission snapshots remain immutable and platform summary excludes delivery fee and cancelled sub-orders', async () => {
+  const {
+    buildOrderItemRows,
+    calculatePlatformCommissionSummary,
+    getOrderSellerSubOrders,
+    groupUnpaidSubOrdersBySeller,
+  } = await import('./commission');
+
+  const items = buildOrderItemsWithCommission([
+    {
+      productId: 'p1',
+      product: makeProduct({ id: 'p1', sellerId: 'seller-a', sellerStoreName: 'Store A' }),
+      selectedPrice: 33.33,
+      quantity: 1,
+    },
+    {
+      productId: 'p2',
+      product: makeProduct({ id: 'p2', sellerId: 'seller-a', sellerStoreName: 'Store A' }),
+      selectedPrice: 33.33,
+      quantity: 1,
+    },
+  ]);
+  const subs = buildSellerSubOrders(items, 'delivered');
+  // Sub-order totals must match exact sum of item-level rounded snapshots
+  assert.equal(
+    subs[0].commissionAmount,
+    Math.round((items[0].commissionAmount! + items[1].commissionAmount!) * 100) / 100
+  );
+  assert.equal(
+    subs[0].sellerPayoutAmount,
+    Math.round((items[0].sellerPayoutAmount! + items[1].sellerPayoutAmount!) * 100) / 100
+  );
+
+  // Build order_items DB rows with exact snapshot values
+  const dbRows = buildOrderItemRows('ord-99', items, 'pending');
+  assert.equal(dbRows.length, 2);
+  assert.equal(dbRows[0].commission_rate, 0.1);
+  assert.equal(dbRows[0].item_subtotal, 33.33);
+  assert.equal(dbRows[0].commission_amount, 3.33);
+  assert.equal(dbRows[0].seller_payout_amount, 30);
+  assert.equal(dbRows[0].payout_status, 'unpaid');
+
+  // Legacy/earlier-rate snapshot (5%) must NOT be rewritten to 10%
+  const historicalOrder: Order = {
+    id: 'ord-old',
+    orderNumber: 'HB-2025-001',
+    userId: 'u1',
+    customerName: 'Ram',
+    customerEmail: 'ram@example.com',
+    customerPhone: '9800000001',
+    shippingAddress: {
+      id: 'a1',
+      fullName: 'Ram',
+      phone: '9800000001',
+      street: 'Lakeside',
+      city: 'Pokhara',
+      province: 'Gandaki Province',
+    },
+    items: [
+      {
+        productId: 'p-old',
+        title: 'Vintage Shawl',
+        image: '',
+        price: 1000,
+        quantity: 1,
+        sellerId: 'seller-a',
+        sellerStoreName: 'Store A',
+        itemSubtotal: 1000,
+        commissionRate: 0.05,
+        commissionAmount: 50,
+        sellerPayoutAmount: 950,
+      },
+    ],
+    subtotal: 1000,
+    deliveryFee: 150,
+    discountAmount: 0,
+    totalAmount: 1150,
+    paymentMethod: 'esewa',
+    paymentStatus: 'paid',
+    paymentDetails: {
+      gateway: 'esewa',
+      sellerSubOrders: [
+        {
+          id: 'sub-seller-a',
+          sellerId: 'seller-a',
+          sellerStoreName: 'Store A',
+          items: [],
+          itemSubtotal: 1000,
+          commissionRate: 0.05,
+          commissionAmount: 50,
+          sellerPayoutAmount: 950,
+          shippingStatus: 'processing',
+          payoutStatus: 'unpaid',
+        },
+      ],
+    },
+    orderStatus: 'processing',
+    statusHistory: [],
+    sellerIds: ['seller-a'],
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  const preservedSubs = getOrderSellerSubOrders(historicalOrder);
+  assert.equal(preservedSubs[0].commissionRate, 0.05);
+  assert.equal(preservedSubs[0].commissionAmount, 50);
+  assert.equal(preservedSubs[0].sellerPayoutAmount, 950);
+
+  const cancelledOrder: Order = {
+    ...historicalOrder,
+    id: 'ord-cancel',
+    paymentDetails: {
+      gateway: 'cod',
+      sellerSubOrders: [
+        {
+          ...preservedSubs[0],
+          shippingStatus: 'cancelled',
+        },
+      ],
+    },
+    orderStatus: 'cancelled',
+  };
+
+  const platformSummary = calculatePlatformCommissionSummary([historicalOrder, cancelledOrder]);
+  assert.equal(platformSummary.totalGrossSales, 1000);
+  assert.equal(platformSummary.totalPlatformRevenue, 50);
+  assert.equal(platformSummary.totalSellerEarnings, 950);
+  assert.equal(platformSummary.totalUnpaidBalance, 950);
+  assert.equal(platformSummary.totalDeliveredUnpaidBalance, 0);
+  assert.equal(platformSummary.subOrderCount, 1);
+
+  const unpaidBySeller = groupUnpaidSubOrdersBySeller([historicalOrder, cancelledOrder], []);
+  assert.equal(unpaidBySeller.length, 1);
+  assert.equal(unpaidBySeller[0].inProgressUnpaid, 950);
+  assert.equal(unpaidBySeller[0].deliveredUnpaid, 0);
+});

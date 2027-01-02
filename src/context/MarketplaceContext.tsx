@@ -46,6 +46,7 @@ import {
   SupabaseAuthUserLike,
 } from '../utils/marketplace';
 import {
+  buildOrderItemRows,
   buildOrderItemsWithCommission,
   buildSellerSubOrders,
   getOrderSellerSubOrders,
@@ -1303,6 +1304,21 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     const created = mapOrderRow(row);
+
+    // Best-effort sync of immutable 10% commission snapshot rows to public.order_items
+    // (never blocks checkout if the optional table has not been migrated yet)
+    try {
+      const itemRows = buildOrderItemRows(created.id, orderItemsSnapshot, orderStatus);
+      if (itemRows.length > 0) {
+        const { error: oiErr } = await sb.from('order_items').insert(itemRows);
+        if (oiErr && !isMissingTableError(oiErr)) {
+          console.warn('Could not mirror order_items commission snapshot:', oiErr.message);
+        }
+      }
+    } catch (oiCatchErr) {
+      console.warn('Skipping order_items commission mirror:', oiCatchErr);
+    }
+
     setOrders((prev) => [created, ...prev]);
     if (clearCartAfterCreate) {
       await clearCart();
@@ -1764,6 +1780,23 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       return;
     }
 
+    // Best-effort sync of seller sub-order shipping status to public.order_items
+    try {
+      const { error: oiErr } = await sb
+        .from('order_items')
+        .update({
+          shipping_status: status,
+          ...(trimmedTracking ? { courier_tracking_id: trimmedTracking } : {}),
+        })
+        .eq('order_id', orderId)
+        .eq('seller_id', sellerId);
+      if (oiErr && !isMissingTableError(oiErr)) {
+        console.warn('Could not sync order_items shipping status:', oiErr.message);
+      }
+    } catch (oiCatchErr) {
+      console.warn('Skipping order_items shipping sync:', oiCatchErr);
+    }
+
     setOrders((prev) => prev.map((o) => (o.id === orderId ? mapOrderRow(row) : o)));
     showToast(`Sub-order marked as "${status.replace(/_/g, ' ').toUpperCase()}".`);
   };
@@ -1834,6 +1867,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         showToast(error?.message || `Unable to settle payout for order #${order.orderNumber}.`);
         return false;
       }
+
+      // Best-effort sync of manual payout settlement to public.order_items
+      try {
+        const { error: oiErr } = await sb
+          .from('order_items')
+          .update({
+            payout_status: 'paid',
+            payout_method: method,
+            payout_reference: reference.trim(),
+            payout_paid_at: nowIso,
+          })
+          .eq('order_id', orderId)
+          .eq('seller_id', sellerId);
+        if (oiErr && !isMissingTableError(oiErr)) {
+          console.warn('Could not sync order_items payout settlement:', oiErr.message);
+        }
+      } catch (oiCatchErr) {
+        console.warn('Skipping order_items payout sync:', oiCatchErr);
+      }
+
       updatedOrdersMap.set(orderId, mapOrderRow(row));
     }
 
