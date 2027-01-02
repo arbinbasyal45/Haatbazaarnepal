@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { uploadProductImage } from '../lib/uploadProductImage';
+import {
   Store,
   Package,
   TrendingUp,
-  import {
   DollarSign,
   Plus,
   Edit,
