@@ -130,6 +130,23 @@ export function isMissingTableError(err: unknown): boolean {
   );
 }
 
+export function extractMissingColumnName(err: unknown, tableName?: string): string | null {
+  if (!err || typeof err !== 'object') return null;
+  const record = err as { code?: unknown; message?: unknown };
+  const message = typeof record.message === 'string' ? record.message : '';
+  const code = typeof record.code === 'string' ? record.code : '';
+  if (code !== 'PGRST204' && !/could not find the '[^']+' column of '[^']+'/i.test(message)) {
+    return null;
+  }
+  const match = message.match(/could not find the '([^']+)' column of '([^']+)'/i);
+  if (!match) return null;
+  const [, column, foundTable] = match;
+  if (tableName && foundTable.toLowerCase() !== tableName.toLowerCase()) {
+    return null;
+  }
+  return column;
+}
+
 export function getRemainingStock(stock: number, existingQty: number): number {
   return Math.max(0, Math.max(0, stock) - Math.max(0, existingQty));
 }

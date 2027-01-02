@@ -27,6 +27,7 @@ import {
   calculateCartTotals,
   clampQuantityToStock,
   DEFAULT_SETTINGS,
+  extractMissingColumnName,
   getAuthDisplayName,
   getRemainingStock,
   getStockLimitMessage,
@@ -1116,43 +1117,59 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const sellerIds = Array.from(new Set(cart.map((item) => item.product.sellerId)));
     const nowIso = new Date().toISOString();
 
-    const { data: row, error } = await sb
-      .from('orders')
-      .insert({
-        order_number: orderNumber,
-        user_id: currentUser.id,
-        customer_name: shippingAddress.fullName,
-        customer_email: currentUser.email,
-        customer_phone: shippingAddress.phone,
-        shipping_address: shippingAddress,
-        items: cart.map((item) => ({
-          productId: item.productId,
-          title: item.product.title,
-          image: item.product.images[0] || '',
-          price: item.selectedPrice,
-          quantity: item.quantity,
-          sellerId: item.product.sellerId,
-          sellerStoreName: item.product.sellerStoreName,
-        })),
-        subtotal: totals.subtotal,
-        delivery_fee: totals.deliveryFee,
-        discount_amount: totals.discountTotal,
-        coupon_code: activeCoupon?.code || null,
-        total_amount: totals.grandTotal,
-        payment_method: paymentMethod,
-        payment_status: 'pending',
-        order_status: 'pending',
-        status_history: [
-          {
-            status: 'pending',
-            timestamp: nowIso,
-            note: customerNotes || 'Order placed by customer',
-          },
-        ],
-        seller_ids: sellerIds,
-      })
-      .select('*')
-      .single();
+    const baseNote = customerNotes || 'Order placed by customer';
+    const orderNote = activeCoupon?.code ? `${baseNote} (Coupon: ${activeCoupon.code})` : baseNote;
+
+    const orderPayload: Record<string, any> = {
+      order_number: orderNumber,
+      user_id: currentUser.id,
+      customer_name: shippingAddress.fullName,
+      customer_email: currentUser.email,
+      customer_phone: shippingAddress.phone,
+      shipping_address: shippingAddress,
+      items: cart.map((item) => ({
+        productId: item.productId,
+        title: item.product.title,
+        image: item.product.images[0] || '',
+        price: item.selectedPrice,
+        quantity: item.quantity,
+        sellerId: item.product.sellerId,
+        sellerStoreName: item.product.sellerStoreName,
+      })),
+      subtotal: totals.subtotal,
+      delivery_fee: totals.deliveryFee,
+      discount_amount: totals.discountTotal,
+      total_amount: totals.grandTotal,
+      payment_method: paymentMethod,
+      payment_status: 'pending',
+      order_status: 'pending',
+      status_history: [
+        {
+          status: 'pending',
+          timestamp: nowIso,
+          note: orderNote,
+        },
+      ],
+      seller_ids: sellerIds,
+    };
+
+    const REQUIRED_ORDER_COLUMNS = new Set(['user_id', 'items', 'total_amount', 'payment_method']);
+    let row: Record<string, any> | null = null;
+    let error: any = null;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const res = await sb.from('orders').insert(orderPayload).select('*').single();
+      row = res.data;
+      error = res.error;
+      if (!error) break;
+
+      const missingCol = extractMissingColumnName(error, 'orders');
+      if (missingCol && missingCol in orderPayload && !REQUIRED_ORDER_COLUMNS.has(missingCol)) {
+        delete orderPayload[missingCol];
+        continue;
+      }
+      break;
+    }
 
     if (error || !row) {
       throw new Error(error?.message || 'Unable to place order.');

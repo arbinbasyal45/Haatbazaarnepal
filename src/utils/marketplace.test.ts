@@ -5,6 +5,7 @@ import {
   calculateCartTotals,
   clampQuantityToStock,
   DEFAULT_EVERGREEN_BANNER,
+  extractMissingColumnName,
   getAuthDisplayName,
   getRemainingStock,
   getStockLimitMessage,
@@ -191,6 +192,31 @@ test('stock helpers compute remaining stock, clamp quantities, and format messag
   assert.equal(getStockLimitMessage(3, 0), 'Only 3 left in stock.');
   assert.equal(getStockLimitMessage(0, 0), 'This product is currently out of stock.');
 });
+
+test('extractMissingColumnName parses PGRST204 missing column errors safely', () => {
+  assert.equal(
+    extractMissingColumnName(
+      {
+        code: 'PGRST204',
+        message: "Could not find the 'coupon_code' column of 'orders' in the schema cache",
+      },
+      'orders'
+    ),
+    'coupon_code'
+  );
+  assert.equal(
+    extractMissingColumnName(
+      {
+        code: 'PGRST204',
+        message: "Could not find the 'coupon_code' column of 'products' in the schema cache",
+      },
+      'orders'
+    ),
+    null
+  );
+  assert.equal(extractMissingColumnName({ code: '23505', message: 'duplicate key' }, 'orders'), null);
+});
+
 
 
 

@@ -312,10 +312,26 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 alter table public.orders
+  add column if not exists order_number text,
   add column if not exists user_id uuid references public.profiles (id) on delete restrict,
+  add column if not exists customer_name text not null default '',
+  add column if not exists customer_email text not null default '',
+  add column if not exists customer_phone text not null default '',
+  add column if not exists shipping_address jsonb not null default '{}'::jsonb,
+  add column if not exists items jsonb not null default '[]'::jsonb,
+  add column if not exists subtotal numeric(12, 2) not null default 0,
+  add column if not exists delivery_fee numeric(12, 2) not null default 0,
+  add column if not exists discount_amount numeric(12, 2) not null default 0,
+  add column if not exists coupon_code text,
+  add column if not exists total_amount numeric(12, 2) not null default 0,
+  add column if not exists payment_method text not null default 'cod',
   add column if not exists payment_status text not null default 'pending',
+  add column if not exists payment_details jsonb default '{}'::jsonb,
   add column if not exists order_status text not null default 'pending',
-  add column if not exists seller_ids jsonb not null default '[]'::jsonb;
+  add column if not exists status_history jsonb not null default '[]'::jsonb,
+  add column if not exists seller_ids jsonb not null default '[]'::jsonb,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
 create index if not exists idx_orders_user_id on public.orders (user_id);
 
 -- -----------------------------------------------------------------------------
