@@ -151,6 +151,14 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
               Apply to Sell on HaatBazaar
             </button>
           )}
+          {currentUser.role === 'admin' && (
+        <button
+          onClick={() => onNavigate('admin-dashboard')}
+          className="bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold px-4 py-2 rounded-xl"
+        >
+          Open Admin Dashboard
+        </button>
+      )}
           <button
             onClick={() => {
               logout();
