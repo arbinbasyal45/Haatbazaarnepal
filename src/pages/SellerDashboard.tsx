@@ -148,6 +148,28 @@ useEffect(() => {
     e.preventDefault();
     if (!title || !description || !price) return;
 
+   let finalImageUrl = imageUrl.trim();
+const ownerId = currentUser?.id ?? currentSeller?.user_id ?? currentSeller?.id;
+
+
+if (imageFile) {
+  if (!ownerId) {
+    setImageError('You must be signed in to upload a product photo.');
+    return;
+  }
+
+
+  setUploadingImage(true);
+  try {
+    finalImageUrl = await uploadProductImage(imageFile, ownerId);
+    setImageUrl(finalImageUrl);
+  } catch (err) {
+    setImageError(err instanceof Error ? err.message : 'Image upload failed.');
+    return;
+  } finally {
+    setUploadingImage(false);
+  }
+} 
     const cat = categories.find((c) => c.id === categoryId);
     try {
       if (editingProductId) {
@@ -161,7 +183,7 @@ useEffect(() => {
           discountPrice: discountPrice ? Number(discountPrice) : undefined,
           stock,
           condition,
-          images: imageUrl ? [imageUrl] : [],
+          images: finalImageUrl ? [finalImageUrl] : [],
           locationCity
         });
       } else {
@@ -180,7 +202,7 @@ useEffect(() => {
           brand: brand || 'Generic',
           price,
           discountPrice: discountPrice ? Number(discountPrice) : undefined,
-          images: imageUrl ? [imageUrl] : [],
+          images: finalImageUrl ? [finalImageUrl] : [],
           stock,
           condition,
           specifications: [{ key: 'Condition', value: condition }],
