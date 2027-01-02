@@ -23,7 +23,6 @@ interface SellerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
 }
 
-
 export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) => {
   const {
     currentUser,
@@ -39,13 +38,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     showToast
   } = useMarketplace();
 
-
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'settings'>('overview');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
-
 
   useEffect(() => {
     if (!imageFile) {
@@ -56,11 +53,8 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
-
-
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
-
 
   // Form states for adding/editing product
   const [title, setTitle] = useState('');
@@ -74,7 +68,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
   const [imageUrl, setImageUrl] = useState('');
   const [locationCity, setLocationCity] = useState(currentSeller?.locationCity || 'Kathmandu');
 
-
   if (!isAuthReady) {
     return (
       <div className="container mx-auto px-4 py-16 text-center space-y-3">
@@ -83,7 +76,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
       </div>
     );
   }
-
 
   if (!currentUser || currentUser.role !== 'seller') {
     return (
@@ -102,32 +94,28 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     );
   }
 
-
   // Seller's scoped catalog & orders
   const myProducts = products.filter(
     (p) => p.sellerId === currentSeller?.id || p.sellerStoreName === currentSeller?.storeName
   );
-
 
   const myOrders = orders.filter((o) =>
     o.sellerIds.includes(currentSeller?.id || '') ||
     o.items.some((i) => i.sellerId === currentSeller?.id || i.sellerStoreName === currentSeller?.storeName)
   );
 
-
   // Calculated metrics
   const totalRevenue = myOrders
     .filter((o) => o.paymentStatus === 'completed')
     .reduce((sum, o) => {
+      // Sum only items belonging to this seller
       const sellerItemTotal = o.items
         .filter((i) => i.sellerId === currentSeller?.id || i.sellerStoreName === currentSeller?.storeName)
         .reduce((s, i) => s + i.price * i.quantity, 0);
       return sum + sellerItemTotal;
     }, 0);
 
-
   const pendingOrdersCount = myOrders.filter((o) => o.orderStatus === 'confirmed' || o.orderStatus === 'pending').length;
-
 
   const handleOpenAddProduct = () => {
     setEditingProductId(null);
@@ -138,13 +126,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setPrice(1000);
     setDiscountPrice('');
     setStock(10);
-    setCondition('New');
+    setImageUrl('');
     setImageFile(null);
     setImageError(null);
-    setImageUrl('https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80');
     setShowProductModal(true);
   };
-
 
   const handleOpenEditProduct = (prod: Product) => {
     setEditingProductId(prod.id);
@@ -155,30 +141,24 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     setPrice(prod.price);
     setDiscountPrice(prod.discountPrice || '');
     setStock(prod.stock);
-    setCondition(prod.condition || 'New');
+    setImageUrl(prod.images[0] || '');
     setImageFile(null);
     setImageError(null);
-    setImageUrl(prod.images[0] || '');
     setShowProductModal(true);
   };
-
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !description || !price) return;
 
-
-    setImageError(null);
     let finalImageUrl = imageUrl.trim();
-    const ownerId = currentSeller?.id;
-
+    const ownerId = currentUser?.id ?? currentSeller?.userId ?? currentSeller?.id;
 
     if (imageFile) {
       if (!ownerId) {
         setImageError('You must be signed in to upload a product photo.');
         return;
       }
-
 
       setUploadingImage(true);
       try {
@@ -191,8 +171,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         setUploadingImage(false);
       }
     }
-
-
     const cat = categories.find((c) => c.id === categoryId);
     try {
       if (editingProductId) {
@@ -241,7 +219,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     }
   };
 
-
   return (
     <div className="container mx-auto px-4 py-8 space-y-6">
       {/* Seller Header */}
@@ -264,7 +241,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           </p>
         </div>
 
-
         <button
           onClick={handleOpenAddProduct}
           className="bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs px-4 py-2.5 rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
@@ -273,7 +249,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           <span>Add New Product</span>
         </button>
       </div>
-
 
       {/* Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -285,7 +260,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           <span className="text-[10px] text-emerald-700 font-bold">5% Platform Commission</span>
         </div>
 
-
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
           <span className="text-xs text-stone-500 font-medium">Active Products</span>
           <div className="text-xl font-black font-serif text-stone-900 mt-1">
@@ -293,7 +267,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           </div>
           <span className="text-[10px] text-stone-400">All live in marketplace</span>
         </div>
-
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
           <span className="text-xs text-stone-500 font-medium">Pending Orders</span>
@@ -303,7 +276,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           <span className="text-[10px] text-amber-600 font-bold">Needs fulfillment dispatch</span>
         </div>
 
-
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
           <span className="text-xs text-stone-500 font-medium">Total Orders Received</span>
           <div className="text-xl font-black font-serif text-stone-900 mt-1">
@@ -312,7 +284,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           <span className="text-[10px] text-stone-400">Across Nepal</span>
         </div>
       </div>
-
 
       {/* Navigation tabs */}
       <div className="flex border-b border-stone-200 gap-2 text-xs font-bold text-stone-600">
@@ -325,7 +296,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           Store Inventory ({myProducts.length})
         </button>
 
-
         <button
           onClick={() => setActiveTab('orders')}
           className={`pb-3 px-3 border-b-2 transition-colors ${
@@ -335,7 +305,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
           Customer Orders Received ({myOrders.length})
         </button>
       </div>
-
 
       {/* PRODUCTS TAB */}
       {activeTab === 'overview' && (
@@ -350,7 +319,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
               <span>Add Product</span>
             </button>
           </div>
-
 
           <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
             <table className="w-full text-left text-xs">
@@ -426,12 +394,10 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         </div>
       )}
 
-
       {/* ORDERS TAB */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
           <h3 className="text-sm font-bold text-stone-900">Customer Fulfillment Orders</h3>
-
 
           <div className="space-y-3">
             {myOrders.length === 0 ? (
@@ -447,18 +413,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                       <span className="text-stone-400 ml-2">Customer: {ord.customerName} ({ord.customerPhone})</span>
                     </div>
 
-
                     <div className="flex items-center gap-2">
                       <span className="text-stone-500">Update Status:</span>
                       <select
                         value={ord.orderStatus}
-                        onChange={(e) =>
-  updateOrderStatus(
-    ord.id,
-    e.target.value as OrderStatus,
-    `Seller marked as ${e.target.value}`
-  )
-}
+                        onChange={(e) => updateOrderStatus(ord.id, e.target.value as OrderStatus, `Seller marked as ${e.target.value}`)}
                         className="bg-stone-50 border border-stone-300 rounded px-2 py-1 text-xs font-bold text-stone-800"
                       >
                         <option value="pending">Pending</option>
@@ -471,7 +430,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                     </div>
                   </div>
 
-
                   <div className="text-xs text-stone-600">
                     <span className="font-bold">Shipping to:</span> {ord.shippingAddress.street}, {ord.shippingAddress.city}, {ord.shippingAddress.province}
                   </div>
@@ -482,7 +440,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         </div>
       )}
 
-
       {/* ADD / EDIT PRODUCT MODAL */}
       {showProductModal && (
         <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
@@ -490,7 +447,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
             <h3 className="text-base font-black font-serif text-stone-900">
               {editingProductId ? 'Edit Product Listing' : 'Publish New Product to HaatBazaar'}
             </h3>
-
 
             <form onSubmit={handleSaveProduct} className="space-y-3 text-xs">
               <div>
@@ -504,7 +460,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                   className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
                 />
               </div>
-
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -522,7 +477,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                   </select>
                 </div>
 
-
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Brand Name</label>
                   <input
@@ -534,7 +488,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                   />
                 </div>
               </div>
-
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -548,7 +501,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                   />
                 </div>
 
-
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Discount Price (NPR)</label>
                   <input
@@ -559,7 +511,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                     className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
                   />
                 </div>
-
 
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Stock Quantity *</label>
@@ -573,43 +524,41 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                 </div>
               </div>
 
-
               <div>
-                <label className="block font-bold text-stone-700 mb-1">Product Photo *</label>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  required={!imageUrl}
-                  onChange={(e) => {
-                    setImageError(null);
-                    const file = e.target.files?.[0] ?? null;
-                    if (!file) {
-                      setImageFile(null);
-                      return;
-                    }
-                    if (file.size > 10 * 1024 * 1024) {
-                      setImageError('Please choose a photo under 10 MB.');
-                      e.target.value = '';
-                      return;
-                    }
-                    setImageFile(file);
-                  }}
-                  className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
-                />
-                {previewUrl && (
-                  <img
-                    src={previewUrl}
-                    alt="Selected product preview"
-                    className="mt-2 h-32 w-32 rounded-lg object-cover border border-stone-200"
-                  />
-                )}
-                {imageError && (
-                  <p className="mt-1 text-sm text-red-600" role="alert">
-                    {imageError}
-                  </p>
-                )}
-              </div>
-
+  <label className="block font-bold text-stone-700 mb-1">Product Photo *</label>
+  <input
+    type="file"
+    accept="image/jpeg,image/png,image/webp"
+    required={!imageUrl}
+    onChange={(e) => {
+      setImageError(null);
+      const file = e.target.files?.[0] ?? null;
+      if (!file) {
+        setImageFile(null);
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setImageError('Please choose a photo under 10 MB.');
+        e.target.value = '';
+        return;
+      }
+      setImageFile(file);
+    }}
+    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
+  />
+  {previewUrl && (
+    <img
+      src={previewUrl}
+      alt="Selected product preview"
+      className="mt-2 h-32 w-32 rounded-lg object-cover border border-stone-200"
+    />
+  )}
+  {imageError && (
+    <p className="mt-1 text-sm text-red-600" role="alert">
+      {imageError}
+    </p>
+  )}
+</div>
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Detailed Description *</label>
@@ -623,20 +572,18 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                 />
               </div>
 
-
               <div className="flex justify-end gap-2 pt-3 border-t border-stone-100">
                 <button
                   type="button"
                   onClick={() => setShowProductModal(false)}
-                  disabled={uploadingImage}
-                  className="px-4 py-2 bg-stone-100 text-stone-700 rounded-lg font-bold disabled:opacity-50"
+                  className="px-4 py-2 bg-stone-100 text-stone-700 rounded-lg font-bold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={uploadingImage}
-                  className="px-5 py-2 bg-emerald-800 text-white rounded-lg font-bold disabled:opacity-50"
+                  className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white rounded-lg font-bold"
                 >
                   {uploadingImage ? 'Uploading...' : 'Save & Publish'}
                 </button>
