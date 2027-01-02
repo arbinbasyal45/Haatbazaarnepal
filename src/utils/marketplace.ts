@@ -275,7 +275,7 @@ export function mapSellerRow(row: Record<string, any>): SellerProfile {
     ratingCount: Number(row.rating_count || 0),
     totalSales: Number(row.total_sales || 0),
     revenue: Number(row.revenue || 0),
-    commissionRate: Number(row.commission_rate || 5),
+    commissionRate: Number(row.commission_rate || 10),
     createdAt: String(row.created_at || new Date().toISOString()),
   };
 }

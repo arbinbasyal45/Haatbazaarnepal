@@ -26,6 +26,10 @@ import {
   formatPaymentStatusLabel,
   isPaidStatus,
 } from '../config/payments';
+import {
+  getOrderSellerSubOrders,
+  groupUnpaidDeliveredSubOrdersBySeller,
+} from '../utils/commission';
 
 interface AdminDashboardProps {
   onNavigate: (view: string, data?: any) => void;
@@ -47,6 +51,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     suspendUser,
     approveProduct,
     updateOrderStatus,
+    settleSellerPayout,
     verifyBankTransferPayment,
     addCategory,
     deleteCategory,
@@ -57,11 +62,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<
-    'metrics' | 'orders' | 'sellers' | 'products' | 'categories' | 'coupons' | 'banners' | 'settings' | 'users'
+    'metrics' | 'orders' | 'payouts' | 'sellers' | 'products' | 'categories' | 'coupons' | 'banners' | 'settings' | 'users'
   >('metrics');
 
   const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
   const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(null);
+  const [payoutMethodDrafts, setPayoutMethodDrafts] = useState<Record<string, 'bank_transfer' | 'esewa'>>({});
+  const [payoutRefDrafts, setPayoutRefDrafts] = useState<Record<string, string>>({});
+  const [payoutNoteDrafts, setPayoutNoteDrafts] = useState<Record<string, string>>({});
+  const [settlingSellerId, setSettlingSellerId] = useState<string | null>(null);
 
   // Category modal
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -104,6 +113,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const totalSalesRevenue = orders.reduce((sum, o) => sum + o.totalAmount, 0);
   const totalCompletedOrders = orders.filter((o) => o.orderStatus === 'delivered').length;
   const pendingSellerApplications = sellers.filter((s) => s.status === 'pending');
+  const unpaidPayoutGroups = groupUnpaidDeliveredSubOrdersBySeller(orders, sellers);
+  const settledSubOrders = orders.flatMap((o) =>
+    getOrderSellerSubOrders(o)
+      .filter((s) => s.payoutStatus === 'paid')
+      .map((sub) => ({ orderNumber: o.orderNumber, sub }))
+  );
 
   const handleCreateCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,6 +228,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           [
             ['metrics', 'System Overview'],
             ['orders', `Orders (${orders.length})`],
+            ['payouts', `Payouts (${unpaidPayoutGroups.length})`],
             ['sellers', `Sellers (${sellers.length})`],
             ['products', `Products (${products.length})`],
             ['categories', `Categories (${categories.length})`],
@@ -233,6 +249,183 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           </button>
         ))}
       </div>
+
+      {/* PAYOUTS VIEW (10% Platform Commission & Manual Seller Settlements) */}
+      {activeTab === 'payouts' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-stone-900">
+                Seller Payout Settlements (Delivered Unpaid Sub-Orders)
+              </h3>
+              <p className="text-[11px] text-stone-500">
+                Platform retains 10% commission per sale. Record manual Bank Transfer or eSewa settlements below.
+              </p>
+            </div>
+          </div>
+
+          {unpaidPayoutGroups.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-stone-400">
+              All delivered seller sub-orders are settled.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {unpaidPayoutGroups.map((group) => {
+                const method = payoutMethodDrafts[group.sellerId] || 'bank_transfer';
+                const reference = payoutRefDrafts[group.sellerId] || '';
+                const note = payoutNoteDrafts[group.sellerId] || '';
+                const isSettling = settlingSellerId === group.sellerId;
+
+                return (
+                  <div
+                    key={group.sellerId}
+                    className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-xs text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-3">
+                      <div className="space-y-1">
+                        <div className="font-black text-sm text-stone-900">
+                          {group.sellerStoreName}
+                        </div>
+                        <div className="text-[11px] text-stone-500">
+                          {group.items.length} delivered sub-order(s):{' '}
+                          {group.items.map((it) => `#${it.orderNumber}`).join(', ')}
+                        </div>
+                        {group.seller?.bankDetails?.accountNumber && (
+                          <div className="text-[11px] text-stone-600 bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 mt-1 inline-block">
+                            <strong>{group.seller.bankDetails.bankName}</strong> &bull;{' '}
+                            {group.seller.bankDetails.accountName} &bull;{' '}
+                            <span className="font-mono font-bold">
+                              {group.seller.bankDetails.accountNumber}
+                            </span>{' '}
+                            ({group.seller.bankDetails.branch})
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-3 text-right">
+                        <div>
+                          <span className="text-[10px] text-stone-500 block">Gross</span>
+                          <span className="font-mono font-bold text-stone-900">
+                            Rs. {group.grossSales.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-stone-500 block">10% Fee</span>
+                          <span className="font-mono font-bold text-purple-800">
+                            Rs. {group.commissionTotal.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-stone-500 block">Net Due</span>
+                          <span className="font-mono font-black text-emerald-800 text-sm">
+                            Rs. {group.netPayoutDue.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={method}
+                        onChange={(e) =>
+                          setPayoutMethodDrafts((prev) => ({
+                            ...prev,
+                            [group.sellerId]: e.target.value as 'bank_transfer' | 'esewa',
+                          }))
+                        }
+                        className="bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-2 text-xs font-bold text-stone-800"
+                      >
+                        <option value="bank_transfer">Bank Transfer</option>
+                        <option value="esewa">eSewa</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        value={reference}
+                        onChange={(e) =>
+                          setPayoutRefDrafts((prev) => ({
+                            ...prev,
+                            [group.sellerId]: e.target.value,
+                          }))
+                        }
+                        placeholder="Settlement reference / Txn ID *"
+                        className="flex-1 min-w-[200px] bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-xs font-mono outline-hidden"
+                      />
+
+                      <input
+                        type="text"
+                        value={note}
+                        onChange={(e) =>
+                          setPayoutNoteDrafts((prev) => ({
+                            ...prev,
+                            [group.sellerId]: e.target.value,
+                          }))
+                        }
+                        placeholder="Optional note"
+                        className="min-w-[160px] bg-stone-50 border border-stone-300 rounded-lg px-3 py-2 text-xs outline-hidden"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={isSettling || !reference.trim()}
+                        onClick={async () => {
+                          setSettlingSellerId(group.sellerId);
+                          const ok = await settleSellerPayout({
+                            sellerId: group.sellerId,
+                            targets: group.items.map((it) => ({
+                              orderId: it.orderId,
+                              subOrderId: it.subOrderId,
+                            })),
+                            method,
+                            reference,
+                            note,
+                          });
+                          setSettlingSellerId(null);
+                          if (ok) {
+                            setPayoutRefDrafts((prev) => ({ ...prev, [group.sellerId]: '' }));
+                            setPayoutNoteDrafts((prev) => ({ ...prev, [group.sellerId]: '' }));
+                          }
+                        }}
+                        className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold px-4 py-2 rounded-lg text-xs disabled:opacity-50"
+                      >
+                        {isSettling ? 'Saving...' : 'Mark Settled & Paid'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {settledSubOrders.length > 0 && (
+            <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-xs text-xs">
+              <h4 className="font-bold text-stone-900">Recent Completed Settlements</h4>
+              <div className="divide-y divide-stone-100">
+                {settledSubOrders.map(({ orderNumber, sub }) => (
+                  <div
+                    key={`${orderNumber}-${sub.id}`}
+                    className="py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-bold text-stone-900">{sub.sellerStoreName}</span>
+                      <span className="text-stone-400 ml-2 font-mono">#{orderNumber}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-mono text-stone-600">
+                        {sub.payoutMethod === 'esewa' ? 'eSewa' : 'Bank'} &bull;{' '}
+                        {sub.payoutReference || 'Settled'}
+                      </span>
+                      <span className="font-mono font-bold text-emerald-800">
+                        Rs. {sub.sellerPayoutAmount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ORDERS MANAGEMENT */}
       {activeTab === 'orders' && (

@@ -52,7 +52,7 @@ export const SellerRegistrationPage: React.FC<SellerRegistrationPageProps> = ({
           accountNumber,
           branch
         },
-        commissionRate: 5
+        commissionRate: 10
       });
       onNavigate('customer-dashboard');
     } catch (e: any) {

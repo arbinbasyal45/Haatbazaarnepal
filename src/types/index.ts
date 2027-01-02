@@ -173,6 +173,30 @@ export interface OrderItem {
   quantity: number;
   sellerId: string;
   sellerStoreName: string;
+  itemSubtotal?: number;
+  commissionRate?: number; // e.g. 0.10 (10%)
+  commissionAmount?: number;
+  sellerPayoutAmount?: number;
+}
+
+export type PayoutStatus = 'unpaid' | 'paid';
+
+export interface SellerSubOrder {
+  id: string;
+  sellerId: string;
+  sellerStoreName: string;
+  items: OrderItem[];
+  itemSubtotal: number;
+  commissionRate: number; // 0.10 (10%)
+  commissionAmount: number;
+  sellerPayoutAmount: number;
+  shippingStatus: OrderStatus;
+  courierTrackingId?: string;
+  payoutStatus: PayoutStatus;
+  payoutPaidAt?: string;
+  payoutMethod?: 'bank_transfer' | 'esewa';
+  payoutReference?: string;
+  payoutNote?: string;
 }
 
 export interface Order {
@@ -203,6 +227,7 @@ export interface Order {
     fulfillmentStatus?: string;
     verifiedBy?: string;
     pendingStatusNote?: string;
+    sellerSubOrders?: SellerSubOrder[];
   };
   orderStatus: OrderStatus;
   statusHistory: {

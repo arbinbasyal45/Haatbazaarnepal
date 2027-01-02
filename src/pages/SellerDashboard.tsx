@@ -20,6 +20,10 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
 import { uploadProductImage } from '../lib/uploadProductImage';
+import {
+  calculateSellerEarningsSummary,
+  getSellerSubOrderEntries,
+} from '../utils/commission';
 
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -40,7 +44,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     updateProduct,
     deleteProduct,
     orders,
-    updateOrderStatus,
+    updateSellerSubOrderStatus,
     categories,
     showToast
   } = useMarketplace();
@@ -86,50 +90,74 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
     );
   }
 
-  if (
-    !currentUser ||
-    (currentUser.role !== 'seller' &&
-      currentUser.role !== 'admin' &&
-      currentSeller?.status !== 'approved')
-  ) {
+  // Strict pure multi-vendor gating: only approved sellers may list products or view seller hub
+  if (!currentUser) {
     return (
       <div className="container mx-auto px-4 py-16 text-center space-y-4">
-        <h2 className="text-xl font-bold text-stone-900">Seller Account Required</h2>
+        <h2 className="text-xl font-bold text-stone-900">Approved Seller Account Required</h2>
         <p className="text-xs text-stone-500">
-          You are currently signed in as {currentUser?.fullName || 'Guest'}.
+          Sign in and complete seller onboarding to list products on HaatBazaar.
         </p>
         <button
           onClick={() => onNavigate('seller-register')}
           className="bg-emerald-800 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
         >
-          Register as a Vendor on HaatBazaar
+          Apply as a Seller
         </button>
       </div>
     );
   }
 
-  // Seller's scoped catalog & orders
-  const myProducts = products.filter(
-    (p) => p.sellerId === currentSeller?.id || p.sellerStoreName === currentSeller?.storeName
-  );
+  if (!currentSeller) {
+    return (
+      <div className="container mx-auto px-4 py-16 text-center space-y-4 max-w-md">
+        <h2 className="text-xl font-bold text-stone-900">
+          {currentUser.role === 'admin'
+            ? 'Marketplace Admin Account'
+            : 'Complete Seller Onboarding First'}
+        </h2>
+        <p className="text-xs text-stone-500 leading-relaxed">
+          {currentUser.role === 'admin'
+            ? 'HaatBazaar is a pure multi-vendor marketplace — only approved third-party sellers list inventory. Manage sellers, orders, and payouts from the Admin Panel.'
+            : 'Only approved sellers can create and publish product listings on HaatBazaar (10% platform commission per sale).'}
+        </p>
+        <button
+          onClick={() =>
+            onNavigate(currentUser.role === 'admin' ? 'admin-dashboard' : 'seller-register')
+          }
+          className="bg-emerald-800 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
+        >
+          {currentUser.role === 'admin' ? 'Open Admin Panel' : 'Become a Verified Seller'}
+        </button>
+      </div>
+    );
+  }
 
-  const myOrders = orders.filter((o) =>
-    o.sellerIds.includes(currentSeller?.id || '') ||
-    o.items.some((i) => i.sellerId === currentSeller?.id || i.sellerStoreName === currentSeller?.storeName)
-  );
+  if (currentSeller.status !== 'approved') {
+    return (
+      <div className="container mx-auto px-4 py-16 text-center space-y-4 max-w-md">
+        <h2 className="text-xl font-bold text-stone-900">
+          Seller Application {currentSeller.status === 'pending' ? 'Under Review' : 'Not Active'}
+        </h2>
+        <p className="text-xs text-stone-500 leading-relaxed">
+          Store: <strong>{currentSeller.storeName}</strong> &bull; Status:{' '}
+          <strong className="uppercase">{currentSeller.status}</strong>. You will be able to create
+          and publish product listings once an administrator approves your seller account.
+        </p>
+        <button
+          onClick={() => onNavigate('customer-dashboard')}
+          className="bg-stone-900 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
+        >
+          Return to My Account
+        </button>
+      </div>
+    );
+  }
 
-  // Calculated metrics
-  const totalRevenue = myOrders
-    .filter((o) => o.paymentStatus === 'completed')
-    .reduce((sum, o) => {
-      // Sum only items belonging to this seller
-      const sellerItemTotal = o.items
-        .filter((i) => i.sellerId === currentSeller?.id || i.sellerStoreName === currentSeller?.storeName)
-        .reduce((s, i) => s + i.price * i.quantity, 0);
-      return sum + sellerItemTotal;
-    }, 0);
-
-  const pendingOrdersCount = myOrders.filter((o) => o.orderStatus === 'confirmed' || o.orderStatus === 'pending').length;
+  // Strictly scoped by seller_id ownership
+  const myProducts = products.filter((p) => p.sellerId === currentSeller.id);
+  const mySubOrderEntries = getSellerSubOrderEntries(orders, currentSeller.id);
+  const earnings = calculateSellerEarningsSummary(mySubOrderEntries);
 
   const handleOpenAddProduct = () => {
     setEditingProductId(null);
@@ -338,37 +366,44 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
       </div>
 
       {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Total Revenue</span>
+          <span className="text-xs text-stone-500 font-medium">Gross Sales</span>
           <div className="text-xl font-black font-serif text-stone-900 mt-1">
-            Rs. {totalRevenue.toLocaleString('en-IN')}
+            Rs. {earnings.grossSales.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-emerald-700 font-bold">5% Platform Commission</span>
+          <span className="text-[10px] text-stone-400">
+            {earnings.totalSubOrders} sub-order(s) received
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Active Products</span>
-          <div className="text-xl font-black font-serif text-stone-900 mt-1">
-            {myProducts.length}
+          <span className="text-xs text-stone-500 font-medium">10% Platform Fee</span>
+          <div className="text-xl font-black font-serif text-rose-700 mt-1">
+            Rs. {earnings.platformFee.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-stone-400">All live in marketplace</span>
+          <span className="text-[10px] text-stone-400">Commission snapshot per sale</span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Pending Orders</span>
-          <div className="text-xl font-black font-serif text-amber-700 mt-1">
-            {pendingOrdersCount}
+          <span className="text-xs text-stone-500 font-medium">Net Earnings</span>
+          <div className="text-xl font-black font-serif text-emerald-800 mt-1">
+            Rs. {earnings.netEarnings.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-amber-600 font-bold">Needs fulfillment dispatch</span>
+          <span className="text-[10px] text-emerald-700 font-bold">
+            After 10% platform fee
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
-          <span className="text-xs text-stone-500 font-medium">Total Orders Received</span>
-          <div className="text-xl font-black font-serif text-stone-900 mt-1">
-            {myOrders.length}
+          <span className="text-xs text-stone-500 font-medium">Payout Status</span>
+          <div className="text-lg font-black font-serif text-stone-900 mt-1">
+            Rs. {earnings.pendingPayoutAmount.toLocaleString('en-IN')} due
           </div>
-          <span className="text-[10px] text-stone-400">Across Nepal</span>
+          <span className="text-[10px] text-stone-500">
+            Paid: Rs. {earnings.paidOutAmount.toLocaleString('en-IN')} &bull;{' '}
+            {earnings.deliveredUnpaidCount} delivered unpaid
+          </span>
         </div>
       </div>
 
@@ -389,7 +424,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
             activeTab === 'orders' ? 'border-emerald-800 text-emerald-900' : 'border-transparent'
           }`}
         >
-          Customer Orders Received ({myOrders.length})
+          My Sub-Orders ({mySubOrderEntries.length})
         </button>
       </div>
 
@@ -481,46 +516,54 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
         </div>
       )}
 
-      {/* ORDERS TAB */}
+      {/* ORDERS TAB (Seller Sub-Orders Only) */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-stone-900">Customer Fulfillment Orders</h3>
+            <h3 className="text-sm font-bold text-stone-900">Your Seller Sub-Orders</h3>
             <span className="text-[11px] text-stone-500">
               Sync tracking from Nepal Can Move / Upaya / Pick &amp; Drop
             </span>
           </div>
 
           <div className="space-y-3">
-            {myOrders.length === 0 ? (
+            {mySubOrderEntries.length === 0 ? (
               <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-stone-400">
-                No customer orders received yet.
+                No customer sub-orders received yet.
               </div>
             ) : (
-              myOrders.map((ord) => {
-                const currentStatus =
-                  (ord.paymentDetails?.fulfillmentStatus as OrderStatus | undefined) ||
-                  ord.orderStatus;
-                const trackingInputId = `seller-tracking-${ord.id}`;
+              mySubOrderEntries.map((entry) => {
+                const { subOrder } = entry;
+                const currentStatus = subOrder.shippingStatus;
+                const trackingInputId = `seller-tracking-${entry.orderId}-${subOrder.id}`;
+                const isPaidOut = subOrder.payoutStatus === 'paid';
 
                 return (
-                  <div key={ord.id} className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-stone-100 pb-2">
+                  <div
+                    key={`${entry.orderId}-${subOrder.id}`}
+                    className="bg-white rounded-xl border border-stone-200 p-4 space-y-3 shadow-xs text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-stone-900">#{ord.orderNumber}</span>
-                        <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-bold uppercase text-[10px]">
-                          {ord.paymentMethod.replace(/_/g, ' ')}
+                        <span className="font-mono font-bold text-stone-900">
+                          #{entry.orderNumber}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 font-bold uppercase text-[10px]">
-                          {ord.paymentStatus.replace(/_/g, ' ')}
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                            isPaidOut
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          Payout: {isPaidOut ? 'Paid' : 'Unpaid'}
                         </span>
                         <span className="text-stone-400">
-                          Customer: {ord.customerName} ({ord.customerPhone})
+                          {entry.customerName} ({entry.customerPhone})
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="text-stone-500">Status:</span>
+                        <span className="text-stone-500">Shipping:</span>
                         <select
                           value={
                             [
@@ -538,11 +581,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                             const trackingEl = document.getElementById(
                               trackingInputId
                             ) as HTMLInputElement | null;
-                            updateOrderStatus(
-                              ord.id,
+                            updateSellerSubOrderStatus(
+                              entry.orderId,
+                              currentSeller.id,
                               e.target.value as OrderStatus,
-                              `Seller marked as ${e.target.value}`,
-                              trackingEl?.value || ord.paymentDetails?.courierTrackingId
+                              trackingEl?.value || subOrder.courierTrackingId
                             );
                           }}
                           className="bg-stone-50 border border-stone-300 rounded px-2 py-1 text-xs font-bold text-stone-800"
@@ -557,16 +600,75 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                    {/* Line items belonging only to this seller */}
+                    <div className="space-y-1.5">
+                      {subOrder.items.map((item) => {
+                        const prodStock = products.find((p) => p.id === item.productId)?.stock;
+                        return (
+                          <div
+                            key={`${item.productId}-${item.title}`}
+                            className="flex flex-wrap items-center justify-between gap-2 bg-stone-50 rounded-lg px-3 py-2 border border-stone-100"
+                          >
+                            <div className="font-semibold text-stone-800">
+                              {item.title}{' '}
+                              <span className="text-stone-500 font-normal">
+                                &times; {item.quantity}
+                              </span>
+                              {typeof prodStock === 'number' && (
+                                <span className="ml-2 text-[10px] text-stone-500">
+                                  ({prodStock} in stock)
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono font-bold text-stone-900">
+                              Rs. {(item.itemSubtotal ?? item.price * item.quantity).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Commission Snapshot */}
+                    <div className="grid grid-cols-3 gap-2 bg-emerald-50/60 border border-emerald-100 rounded-lg p-2.5 text-[11px]">
                       <div>
-                        <span className="font-bold">Shipping to:</span> {ord.shippingAddress.street}, {ord.shippingAddress.city}, {ord.shippingAddress.province}
+                        <span className="text-stone-500 block">Gross</span>
+                        <span className="font-mono font-bold text-stone-900">
+                          Rs. {subOrder.itemSubtotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-stone-500 block">10% Fee</span>
+                        <span className="font-mono font-bold text-rose-700">
+                          - Rs. {subOrder.commissionAmount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-stone-500 block">Net Earnings</span>
+                        <span className="font-mono font-bold text-emerald-900">
+                          Rs. {subOrder.sellerPayoutAmount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isPaidOut && subOrder.payoutReference && (
+                      <div className="text-[11px] text-emerald-800 font-medium">
+                        Settled via {subOrder.payoutMethod === 'esewa' ? 'eSewa' : 'Bank Transfer'}{' '}
+                        &bull; Ref: <span className="font-mono font-bold">{subOrder.payoutReference}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-stone-600">
+                      <div>
+                        <span className="font-bold">Shipping to:</span>{' '}
+                        {entry.shippingAddress.street}, {entry.shippingAddress.city},{' '}
+                        {entry.shippingAddress.province}
                       </div>
 
                       <div className="flex items-center gap-2 w-full sm:w-auto">
                         <input
                           id={trackingInputId}
                           type="text"
-                          defaultValue={ord.paymentDetails?.courierTrackingId || ''}
+                          defaultValue={subOrder.courierTrackingId || ''}
                           placeholder="Courier Tracking ID (optional)"
                           className="flex-1 sm:w-56 bg-stone-50 border border-stone-300 rounded-lg px-2.5 py-1 text-xs font-mono outline-hidden"
                         />
@@ -576,11 +678,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
                             const trackingEl = document.getElementById(
                               trackingInputId
                             ) as HTMLInputElement | null;
-                            updateOrderStatus(
-                              ord.id,
+                            updateSellerSubOrderStatus(
+                              entry.orderId,
+                              currentSeller.id,
                               currentStatus,
-                              'Courier tracking updated by seller',
-                              trackingEl?.value || ''
+                              trackingEl?.value || '',
+                              'Courier tracking updated by seller'
                             );
                           }}
                           className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold px-3 py-1 rounded-lg text-xs"

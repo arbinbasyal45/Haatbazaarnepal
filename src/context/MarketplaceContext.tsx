@@ -45,6 +45,12 @@ import {
   slugify,
   SupabaseAuthUserLike,
 } from '../utils/marketplace';
+import {
+  buildOrderItemsWithCommission,
+  buildSellerSubOrders,
+  getOrderSellerSubOrders,
+  PLATFORM_COMMISSION_RATE,
+} from '../utils/commission';
 
 interface AuthResult {
   success: boolean;
@@ -158,6 +164,20 @@ interface MarketplaceContextType {
     note?: string,
     courierTrackingId?: string
   ) => Promise<void>;
+  updateSellerSubOrderStatus: (
+    orderId: string,
+    sellerId: string,
+    status: OrderStatus,
+    courierTrackingId?: string,
+    note?: string
+  ) => Promise<void>;
+  settleSellerPayout: (data: {
+    sellerId: string;
+    targets: { orderId: string; subOrderId: string }[];
+    method: 'bank_transfer' | 'esewa';
+    reference: string;
+    note?: string;
+  }) => Promise<boolean>;
   updatePaymentStatus: (
     orderId: string,
     status: PaymentStatus,
@@ -677,7 +697,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         location_province: data.locationProvince,
         bank_details: data.bankDetails,
         status: 'pending',
-        commission_rate: data.commissionRate || 5,
+        commission_rate: data.commissionRate || 10,
       })
       .select('*')
       .single();
@@ -835,20 +855,27 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast('Banner removed.');
   };
 
-  // Products
+  // Products (Pure Multi-Vendor: only approved sellers may create listings; strict seller_id ownership)
   const addProduct = async (
     productData: Omit<
       Product,
       'id' | 'createdAt' | 'updatedAt' | 'rating' | 'reviewCount' | 'viewsCount' | 'salesCount'
     >
   ): Promise<Product> => {
+    if (!currentUser) {
+      throw new Error('Please sign in and complete approved seller onboarding to list products.');
+    }
+    if (!currentSeller || currentSeller.status !== 'approved') {
+      throw new Error(
+        'Only approved sellers can list products on HaatBazaar. Complete seller onboarding and wait for approval.'
+      );
+    }
     const sb = requireSupabase();
-    const initialApproval = currentUser?.role === 'admin' ? 'approved' : 'pending';
     const { data: row, error } = await sb
       .from('products')
       .insert({
-        seller_id: productData.sellerId,
-        seller_store_name: productData.sellerStoreName,
+        seller_id: currentSeller.id,
+        seller_store_name: currentSeller.storeName,
         title: productData.title,
         slug: productData.slug || slugify(productData.title),
         description: productData.description,
@@ -864,7 +891,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         location_city: productData.locationCity,
         location_province: productData.locationProvince,
         is_available: productData.isAvailable,
-        approval_status: initialApproval,
+        approval_status: 'pending',
       })
       .select('*')
       .single();
@@ -874,15 +901,18 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     const created = mapProductRow(row);
     setProducts((prev) => [created, ...prev]);
-    showToast(
-      initialApproval === 'approved'
-        ? `Product "${created.title}" published.`
-        : `Product "${created.title}" submitted for admin approval.`
-    );
+    showToast(`Product "${created.title}" submitted for admin approval.`);
     return created;
   };
 
   const updateProduct = async (id: string, productData: Partial<Product>) => {
+    const existing = products.find((p) => p.id === id);
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (!currentSeller || currentSeller.status !== 'approved' || existing?.sellerId !== currentSeller.id)) {
+      showToast('You can only edit products owned by your approved seller store.');
+      return;
+    }
+
     const sb = requireSupabase();
     const { data: row, error } = await sb
       .from('products')
@@ -912,6 +942,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteProduct = async (id: string) => {
+    const existing = products.find((p) => p.id === id);
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (!currentSeller || currentSeller.status !== 'approved' || existing?.sellerId !== currentSeller.id)) {
+      showToast('You can only delete products owned by your approved seller store.');
+      return;
+    }
+
     const sb = requireSupabase();
     const { error } = await sb.from('products').delete().eq('id', id);
     if (error) {
@@ -1154,6 +1191,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const baseNote = customerNotes || 'Order placed by customer';
     const orderNote = activeCoupon?.code ? `${baseNote} (Coupon: ${activeCoupon.code})` : baseNote;
 
+    const orderItemsSnapshot = buildOrderItemsWithCommission(cart, PLATFORM_COMMISSION_RATE);
+    const sellerSubOrdersSnapshot = buildSellerSubOrders(
+      orderItemsSnapshot,
+      orderStatus,
+      PLATFORM_COMMISSION_RATE
+    );
+
     const orderPayload: Record<string, any> = {
       order_number: orderNumber,
       user_id: currentUser.id,
@@ -1161,15 +1205,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       customer_email: currentUser.email,
       customer_phone: shippingAddress.phone,
       shipping_address: shippingAddress,
-      items: cart.map((item) => ({
-        productId: item.productId,
-        title: item.product.title,
-        image: item.product.images[0] || '',
-        price: item.selectedPrice,
-        quantity: item.quantity,
-        sellerId: item.product.sellerId,
-        sellerStoreName: item.product.sellerStoreName,
-      })),
+      items: orderItemsSnapshot,
       subtotal: totals.subtotal,
       delivery_fee: totals.deliveryFee,
       discount_amount: totals.discountTotal,
@@ -1177,6 +1213,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       payment_method: paymentMethod,
       payment_status: paymentStatus,
       order_status: orderStatus,
+      payment_details: {
+        ...(paymentDetails || { gateway: paymentMethod }),
+        sellerSubOrders: sellerSubOrdersSnapshot,
+      },
       status_history: [
         {
           status: orderStatus,
@@ -1186,10 +1226,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       ],
       seller_ids: sellerIds,
     };
-
-    if (paymentDetails && Object.keys(paymentDetails).length > 0) {
-      orderPayload.payment_details = paymentDetails;
-    }
 
     const REQUIRED_ORDER_COLUMNS = new Set(['user_id', 'items', 'total_amount', 'payment_method']);
     let row: Record<string, any> | null = null;
@@ -1303,11 +1339,21 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }): Promise<Order | null> => {
       const sb = requireSupabase();
       const nowIso = new Date().toISOString();
+      const { data: existingRow } = await sb
+        .from('orders')
+        .select('payment_details')
+        .eq('id', orderId)
+        .maybeSingle();
+      const existingDetails =
+        existingRow && typeof existingRow.payment_details === 'object' && existingRow.payment_details
+          ? (existingRow.payment_details as Record<string, any>)
+          : {};
 
       const updatePayload: Record<string, any> = {
         payment_status: 'paid',
         order_status: 'confirmed',
         payment_details: {
+          ...existingDetails,
           gateway: 'esewa',
           transactionId: transactionUuid,
           referenceCode: transactionCode,
@@ -1384,11 +1430,21 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         typeof totalAmountPaisa === 'number' && Number.isFinite(totalAmountPaisa)
           ? (totalAmountPaisa / 100).toFixed(2)
           : undefined;
+      const { data: existingRow } = await sb
+        .from('orders')
+        .select('payment_details')
+        .eq('id', orderId)
+        .maybeSingle();
+      const existingDetails =
+        existingRow && typeof existingRow.payment_details === 'object' && existingRow.payment_details
+          ? (existingRow.payment_details as Record<string, any>)
+          : {};
 
       const updatePayload: Record<string, any> = {
         payment_status: 'paid',
         order_status: 'confirmed',
         payment_details: {
+          ...existingDetails,
           gateway: 'khalti',
           pidx,
           transactionId: transactionId || pidx,
@@ -1589,6 +1645,182 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     showToast(`Order status updated to "${status.replace(/_/g, ' ').toUpperCase()}".`);
   };
 
+  const updateSellerSubOrderStatus = async (
+    orderId: string,
+    sellerId: string,
+    status: OrderStatus,
+    courierTrackingId?: string,
+    note?: string
+  ) => {
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (!currentSeller || currentSeller.status !== 'approved' || currentSeller.id !== sellerId)) {
+      showToast('You can only update shipping status for your own seller sub-orders.');
+      return;
+    }
+
+    const target = orders.find((o) => o.id === orderId);
+    if (!target) {
+      showToast('Order not found.');
+      return;
+    }
+
+    const sb = requireSupabase();
+    const trimmedTracking = courierTrackingId?.trim();
+    const existingSubs = getOrderSellerSubOrders(target);
+    const updatedSubs = existingSubs.map((sub) =>
+      sub.sellerId === sellerId
+        ? {
+            ...sub,
+            shippingStatus: status,
+            ...(trimmedTracking ? { courierTrackingId: trimmedTracking } : {}),
+          }
+        : sub
+    );
+
+    const allDelivered = updatedSubs.every((s) => s.shippingStatus === 'delivered');
+    const nextParentStatus: OrderStatus =
+      updatedSubs.length === 1 || allDelivered ? status : target.orderStatus;
+
+    const trackingSuffix = trimmedTracking ? ` (Tracking ID: ${trimmedTracking})` : '';
+    const historyNote = `${note || `Seller sub-order updated to ${status}`}${trackingSuffix}`;
+    const history = [
+      ...(target.statusHistory || []),
+      { status: nextParentStatus, timestamp: new Date().toISOString(), note: historyNote },
+    ];
+
+    const mergedDetails: Record<string, any> = {
+      ...(target.paymentDetails || { gateway: target.paymentMethod }),
+      sellerSubOrders: updatedSubs,
+      ...(updatedSubs.length === 1 ? { fulfillmentStatus: status } : {}),
+      ...(trimmedTracking ? { courierTrackingId: trimmedTracking } : {}),
+    };
+
+    const updatePayload: Record<string, any> = {
+      order_status: nextParentStatus,
+      status_history: history,
+      payment_details: mergedDetails,
+    };
+
+    let row: Record<string, any> | null = null;
+    let error: any = null;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const res = await sb
+        .from('orders')
+        .update(updatePayload)
+        .eq('id', orderId)
+        .select('*')
+        .single();
+
+      row = res.data;
+      error = res.error;
+      if (!error) break;
+
+      if (error.code === '23514') {
+        if (
+          updatePayload.order_status === 'handed_to_courier' ||
+          updatePayload.order_status === 'out_for_delivery'
+        ) {
+          updatePayload.order_status = 'shipped';
+          continue;
+        }
+        if (updatePayload.order_status === 'pending_confirmation') {
+          updatePayload.order_status = 'pending';
+          continue;
+        }
+      }
+
+      const missingCol = extractMissingColumnName(error, 'orders');
+      if (missingCol && missingCol !== 'order_status' && missingCol in updatePayload) {
+        delete updatePayload[missingCol];
+        continue;
+      }
+      break;
+    }
+
+    if (error || !row) {
+      showToast(error?.message || 'Unable to update sub-order status.');
+      return;
+    }
+
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? mapOrderRow(row) : o)));
+    showToast(`Sub-order marked as "${status.replace(/_/g, ' ').toUpperCase()}".`);
+  };
+
+  const settleSellerPayout = async ({
+    sellerId,
+    targets,
+    method,
+    reference,
+    note,
+  }: {
+    sellerId: string;
+    targets: { orderId: string; subOrderId: string }[];
+    method: 'bank_transfer' | 'esewa';
+    reference: string;
+    note?: string;
+  }): Promise<boolean> => {
+    if (currentUser?.role !== 'admin') {
+      showToast('Only administrators can record seller payouts.');
+      return false;
+    }
+    if (!reference.trim()) {
+      showToast('Please enter a settlement transaction reference.');
+      return false;
+    }
+
+    const sb = requireSupabase();
+    const nowIso = new Date().toISOString();
+    const targetsByOrder = new Map<string, Set<string>>();
+    for (const t of targets) {
+      const set = targetsByOrder.get(t.orderId) || new Set<string>();
+      set.add(t.subOrderId);
+      targetsByOrder.set(t.orderId, set);
+    }
+
+    const updatedOrdersMap = new Map<string, Order>();
+
+    for (const [orderId, subIdSet] of targetsByOrder.entries()) {
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) continue;
+      const existingSubs = getOrderSellerSubOrders(order);
+      const updatedSubs = existingSubs.map((sub) =>
+        sub.sellerId === sellerId && subIdSet.has(sub.id)
+          ? {
+              ...sub,
+              payoutStatus: 'paid' as const,
+              payoutPaidAt: nowIso,
+              payoutMethod: method,
+              payoutReference: reference.trim(),
+              ...(note?.trim() ? { payoutNote: note.trim() } : {}),
+            }
+          : sub
+      );
+
+      const mergedDetails: Record<string, any> = {
+        ...(order.paymentDetails || { gateway: order.paymentMethod }),
+        sellerSubOrders: updatedSubs,
+      };
+
+      const { data: row, error } = await sb
+        .from('orders')
+        .update({ payment_details: mergedDetails })
+        .eq('id', orderId)
+        .select('*')
+        .single();
+
+      if (error || !row) {
+        showToast(error?.message || `Unable to settle payout for order #${order.orderNumber}.`);
+        return false;
+      }
+      updatedOrdersMap.set(orderId, mapOrderRow(row));
+    }
+
+    setOrders((prev) => prev.map((o) => updatedOrdersMap.get(o.id) || o));
+    showToast(`Seller payout settled via ${method === 'esewa' ? 'eSewa' : 'Bank Transfer'} (${reference.trim()}).`);
+    return true;
+  };
+
   const updatePaymentStatus = async (
     orderId: string,
     status: PaymentStatus,
@@ -1777,6 +2009,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         verifyBankTransferPayment,
         orders,
         updateOrderStatus,
+        updateSellerSubOrderStatus,
+        settleSellerPayout,
         updatePaymentStatus,
         reviews,
         addReview,

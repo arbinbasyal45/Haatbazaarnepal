@@ -6,9 +6,9 @@ import type { OrderStatus, PaymentStatus } from '../types';
  */
 export const BANK_ACCOUNT_DETAILS = {
   bankName: 'Nabil Bank Limited',
-  accountName: 'HaatBazaar E-Commerce Pvt. Ltd.',
-  accountNumber: '01234567890123',
-  branch: 'Durbar Marg Branch, Kathmandu',
+  accountName: 'Arbin Basyal',
+  accountNumber: '12210017500868',
+  branch: 'Dulegauda Branch (0401)',
 };
 
 export const FULFILLMENT_STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [

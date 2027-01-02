@@ -139,7 +139,7 @@ create table if not exists public.sellers (
   rating_count integer not null default 0,
   total_sales integer not null default 0,
   revenue numeric(12, 2) not null default 0,
-  commission_rate numeric(5, 2) not null default 5,
+  commission_rate numeric(5, 2) not null default 10,
   created_at timestamptz not null default now()
 );
 
@@ -334,6 +334,52 @@ alter table public.orders
   add column if not exists updated_at timestamptz not null default now();
 create index if not exists idx_orders_user_id on public.orders (user_id);
 
+-- Seller sub-orders / order_items commission snapshot table (10% platform commission)
+create table if not exists public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders (id) on delete cascade,
+  seller_id uuid not null references public.sellers (id) on delete restrict,
+  product_id uuid references public.products (id) on delete set null,
+  title text not null,
+  quantity integer not null check (quantity > 0),
+  unit_price numeric(12, 2) not null check (unit_price >= 0),
+  item_subtotal numeric(12, 2) not null check (item_subtotal >= 0),
+  commission_rate numeric(5, 4) not null default 0.10 check (commission_rate >= 0 and commission_rate <= 1),
+  commission_amount numeric(12, 2) not null check (commission_amount >= 0),
+  seller_payout_amount numeric(12, 2) not null check (seller_payout_amount >= 0),
+  shipping_status text not null default 'pending',
+  courier_tracking_id text,
+  payout_status text not null default 'unpaid' check (payout_status in ('unpaid', 'paid')),
+  payout_method text,
+  payout_reference text,
+  payout_paid_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_order_items_seller_id on public.order_items (seller_id);
+create index if not exists idx_order_items_order_id on public.order_items (order_id);
+alter table public.order_items enable row level security;
+
+drop policy if exists "Order items readable by owner, seller, or admin" on public.order_items;
+create policy "Order items readable by owner, seller, or admin" on public.order_items
+  for select using (
+    public.is_admin()
+    or exists (select 1 from public.orders o where o.id = order_items.order_id and o.user_id = auth.uid())
+    or exists (select 1 from public.sellers s where s.id = order_items.seller_id and s.user_id = auth.uid())
+  );
+drop policy if exists "Buyers insert own order items" on public.order_items;
+create policy "Buyers insert own order items" on public.order_items
+  for insert with check (
+    exists (select 1 from public.orders o where o.id = order_items.order_id and o.user_id = auth.uid())
+    and commission_rate = 0.10
+    and payout_status = 'unpaid'
+  );
+drop policy if exists "Sellers update own shipping or admins manage payouts" on public.order_items;
+create policy "Sellers update own shipping or admins manage payouts" on public.order_items
+  for update using (
+    public.is_admin()
+    or exists (select 1 from public.sellers s where s.id = order_items.seller_id and s.user_id = auth.uid())
+  );
+
 -- -----------------------------------------------------------------------------
 -- 10. REVIEWS
 -- -----------------------------------------------------------------------------
@@ -444,10 +490,12 @@ create policy "Public can read approved products" on public.products
 drop policy if exists "Approved sellers insert own products" on public.products;
 create policy "Approved sellers insert own products" on public.products
   for insert with check (
-    public.is_admin()
-    or (
-      approval_status = 'pending'
-      and exists (select 1 from public.sellers s where s.id = products.seller_id and s.user_id = auth.uid() and s.status = 'approved')
+    approval_status = 'pending'
+    and exists (
+      select 1 from public.sellers s
+      where s.id = products.seller_id
+        and s.user_id = auth.uid()
+        and s.status = 'approved'
     )
   );
 drop policy if exists "Sellers update own products or admin" on public.products;

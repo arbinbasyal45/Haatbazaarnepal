@@ -54,6 +54,11 @@ test('isKhaltiPaymentCompleted matches Completed strictly', () => {
 });
 
 test('payment config helpers resolve placeholders and format labels cleanly', () => {
+  const defaults = resolveBankAccountDetails();
+  assert.equal(defaults.bankName, 'Nabil Bank Limited');
+  assert.equal(defaults.accountName, 'Arbin Basyal');
+  assert.equal(defaults.accountNumber, '12210017500868');
+  assert.equal(defaults.branch, 'Dulegauda Branch (0401)');
   const resolved = resolveBankAccountDetails({ bankName: '  ', accountNumber: '9999' });
   assert.equal(resolved.bankName, 'Nabil Bank Limited');
   assert.equal(resolved.accountNumber, '9999');

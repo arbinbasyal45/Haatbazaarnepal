@@ -775,14 +775,17 @@ export const CartCheckoutPage: React.FC<CartCheckoutProps> = ({
                         Bank Name: {bankDetails.bankName}
                       </div>
                       <div className="text-stone-700">
-                        Account Name: {bankDetails.accountName}
+                        Account Holder Name: {bankDetails.accountName}
                       </div>
                       <div className="font-mono font-bold text-emerald-900">
-                        A/C No: {bankDetails.accountNumber}
+                        Account Number: {bankDetails.accountNumber}
                       </div>
                       <div className="text-stone-600">
                         Branch: {bankDetails.branch}
                       </div>
+                      <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2 leading-relaxed">
+                        <strong>Important:</strong> Please put your <strong>Order ID</strong> in the transfer remarks and submit your <strong>Transaction Reference / Deposit ID</strong> below after completing the transfer.
+                      </p>
                     </div>
 
                     <div className="border-t border-stone-200 pt-3 space-y-3">
