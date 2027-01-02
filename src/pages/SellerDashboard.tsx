@@ -18,7 +18,7 @@ import { uploadProductImage } from '../lib/uploadProductImage';
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product, OrderStatus } from '../types';
-
+import { uploadProductImage } from '../lib/uploadProductImage';
 interface SellerDashboardProps {
   onNavigate: (view: string, data?: any) => void;
 }
@@ -39,6 +39,21 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'settings'>('overview');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+const [uploadingImage, setUploadingImage] = useState(false);
+const [imageError, setImageError] = useState<string | null>(null);
+
+
+useEffect(() => {
+  if (!imageFile) {
+    setPreviewUrl(null);
+    return;
+  }
+  const url = URL.createObjectURL(imageFile);
+  setPreviewUrl(url);
+  return () => URL.revokeObjectURL(url);
+}, [imageFile]);
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
@@ -487,16 +502,40 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({ onNavigate }) 
               </div>
 
               <div>
-                <label className="block font-bold text-stone-700 mb-1">Product Image URL *</label>
-                <input
-                  type="url"
-                  required
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://images.unsplash.com/..."
-                  className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
-                />
-              </div>
+  <label className="block font-bold text-stone-700 mb-1">Product Photo *</label>
+  <input
+    type="file"
+    accept="image/jpeg,image/png,image/webp"
+    required={!imageUrl}
+    onChange={(e) => {
+      setImageError(null);
+      const file = e.target.files?.[0] ?? null;
+      if (!file) {
+        setImageFile(null);
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        setImageError('Please choose a photo under 10 MB.');
+        e.target.value = '';
+        return;
+      }
+      setImageFile(file);
+    }}
+    className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-lg outline-hidden"
+  />
+  {previewUrl && (
+    <img
+      src={previewUrl}
+      alt="Selected product preview"
+      className="mt-2 h-32 w-32 rounded-lg object-cover border border-stone-200"
+    />
+  )}
+  {imageError && (
+    <p className="mt-1 text-sm text-red-600" role="alert">
+      {imageError}
+    </p>
+  )}
+</div>
 
               <div>
                 <label className="block font-bold text-stone-700 mb-1">Detailed Description *</label>
